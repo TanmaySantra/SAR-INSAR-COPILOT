@@ -1,0 +1,75 @@
+# Python & virtual environments
+.venv/
+venv/
+env/
+__pycache__/
+*.py[cod]
+*$py.class
+*.egg-info/
+.eggs/
+dist/
+build/
+
+# Testing, coverage & linters
+.pytest_cache/
+.ruff_cache/
+.mypy_cache/
+.coverage
+.coverage.*
+htmlcov/
+coverage.xml
+
+# Environment variables & secrets (keep .env.example)
+.env
+.env.*
+!.env.example
+
+# Runtime spatial data lake, jobs & benchmark outputs (keep .gitkeep structure)
+data/*
+!data/raw/
+!data/geoparquet/
+!data/cogs/
+data/raw/*
+!data/raw/.gitkeep
+data/geoparquet/*
+!data/geoparquet/.gitkeep
+data/cogs/*
+!data/cogs/.gitkeep
+data/jobs/
+
+# Model weights & HuggingFace / xet caches (keep .gitkeep)
+models_weights/*
+!models_weights/.gitkeep
+*.safetensors
+*.bin
+*.pt
+*.pth
+*.ckpt
+*.onnx
+
+# Geospatial, SAR & InSAR artifacts
+*.tif
+*.tiff
+*.parquet
+*.geoparquet
+*.nc
+*.h5
+*.hdf5
+*.zarr/
+*.SAFE/
+*.EOF
+*.grd
+*.slc
+*.int
+*.unw
+
+# Workers, logs, OS & IDE files
+celerybeat-schedule*
+*.pid
+*.log
+logs/
+.DS_Store
+Thumbs.db
+.vscode/
+.idea/
+*.swp

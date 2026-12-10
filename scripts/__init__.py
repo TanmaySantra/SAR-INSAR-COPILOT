@@ -1,0 +1,1 @@
+"""Operational scripts for seeding demo lake data and downloading model weights."""

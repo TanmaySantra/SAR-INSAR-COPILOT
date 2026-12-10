@@ -1,0 +1,71 @@
+[build-system]
+requires = ["setuptools>=69.0", "wheel"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "sar-insar-copilot"
+version = "0.1.0"
+description = "Standalone All-Weather SAR + InSAR GeoAI Copilot"
+readme = "README.md"
+requires-python = ">=3.11"
+dependencies = [
+  "fastapi>=0.115.0",
+  "uvicorn[standard]>=0.30.0",
+  "pydantic>=2.7.0",
+  "pydantic-settings>=2.3.0",
+  "pyyaml>=6.0.1",
+  "duckdb>=1.1.0",
+  "geopandas>=1.0.0",
+  "shapely>=2.0.4",
+  "rasterio>=1.3.10",
+  "rio-cogeo>=5.3.0",
+  "rioxarray>=0.17.0",
+  "xarray>=2024.7.0",
+  "pystac-client>=0.8.2",
+  "numpy>=1.26.0",
+  "pandas>=2.2.0",
+  "ruptures>=1.1.9",
+  "mcp>=1.2.0",
+]
+
+[project.optional-dependencies]
+insar = [
+  "pygmtsar>=2024.1.0",
+  "mintpy>=1.6.0",
+  "asf-search>=8.0.0",
+  "odc-stac>=0.3.9",
+]
+geoai = [
+  "torch>=2.3.0",
+  "terratorch>=1.0.0",
+  "segment-geospatial>=0.11.0",
+]
+agent = [
+  "langgraph>=0.2.0",
+  "langchain-core>=0.3.0",
+  "langchain-openai>=0.2.0",
+]
+worker = [
+  "celery>=5.4.0",
+  "redis>=5.0.0",
+]
+dev = [
+  "pytest>=8.2.0",
+  "httpx>=0.27.0",
+  "ruff>=0.5.0",
+]
+
+[tool.setuptools.packages.find]
+where = ["src"]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+pythonpath = ["src"]
+asyncio_default_fixture_loop_scope = "function"
+
+[tool.ruff]
+line-length = 100
+target-version = "py311"
+
+[tool.ruff.lint]
+select = ["E", "F", "I", "UP", "B", "SIM"]

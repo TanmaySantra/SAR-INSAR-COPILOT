@@ -1,0 +1,132 @@
+services:
+  redis:
+    image: redis:7-alpine
+    ports:
+      - "6379:6379"
+    healthcheck:
+      test: ["CMD", "redis-cli", "ping"]
+      interval: 10s
+      timeout: 3s
+      retries: 5
+
+  api:
+    build: .
+    ports:
+      - "8000:8000"
+    env_file:
+      - .env.example
+    environment:
+      - TITILER_URL=http://localhost:8080
+      - JOB_BACKEND=celery
+      - CELERY_BROKER_URL=redis://redis:6379/0
+      - CELERY_RESULT_BACKEND=redis://redis:6379/1
+    volumes:
+      - ./data:/app/data
+      - ./configs:/app/configs
+      - ./models_weights:/app/models_weights
+      - ./models_weights:/root/.cache/huggingface
+    depends_on:
+      redis:
+        condition: service_healthy
+      titiler:
+        condition: service_started
+    healthcheck:
+      test: ["CMD", "curl", "-f", "http://localhost:8000/api/v1/health"]
+      interval: 30s
+      timeout: 5s
+      retries: 3
+
+  worker:
+    build: .
+    command: ["python", "-m", "sar_copilot.workers.runner", "--mode", "celery", "--concurrency", "2"]
+    env_file:
+      - .env.example
+    environment:
+      - JOB_BACKEND=celery
+      - CELERY_BROKER_URL=redis://redis:6379/0
+      - CELERY_RESULT_BACKEND=redis://redis:6379/1
+    volumes:
+      - ./data:/app/data
+      - ./configs:/app/configs
+      - ./models_weights:/app/models_weights
+      - ./models_weights:/root/.cache/huggingface
+    depends_on:
+      redis:
+        condition: service_healthy
+
+  titiler:
+    image: ghcr.io/developmentseed/titiler:latest
+    ports:
+      - "8080:80"
+    volumes:
+      - ./data/cogs:/data/cogs:ro
+
+  api-gpu:
+    build:
+      context: .
+      dockerfile: Dockerfile.gpu
+    profiles: ["gpu"]
+    ports:
+      - "8001:8000"
+    env_file:
+      - .env.example
+    environment:
+      - GEOAI_DEVICE=cuda
+      - JOB_BACKEND=celery
+      - CELERY_BROKER_URL=redis://redis:6379/0
+      - CELERY_RESULT_BACKEND=redis://redis:6379/1
+    volumes:
+      - ./data:/app/data
+      - ./configs:/app/configs
+      - ./models_weights:/app/models_weights
+      - ./models_weights:/root/.cache/huggingface
+    deploy:
+      resources:
+        reservations:
+          devices:
+            - driver: nvidia
+              count: 1
+              capabilities: [gpu]
+
+  gpu-benchmark:
+    build:
+      context: .
+      dockerfile: Dockerfile.gpu
+    profiles: ["gpu"]
+    command:
+      [
+        "python",
+        "scripts/benchmark_terramind.py",
+        "--sizes",
+        "224",
+        "512",
+        "1024",
+        "--backend",
+        "auto",
+        "--device",
+        "auto",
+        "--json-out",
+        "/app/data/benchmark_gpu.json",
+      ]
+    volumes:
+      - ./data:/app/data
+      - ./models_weights:/app/models_weights
+      - ./models_weights:/root/.cache/huggingface
+    deploy:
+      resources:
+        reservations:
+          devices:
+            - driver: nvidia
+              count: 1
+              capabilities: [gpu]
+
+  ollama:
+    image: ollama/ollama:latest
+    profiles: ["airgapped", "full"]
+    ports:
+      - "11434:11434"
+    volumes:
+      - ollama_data:/root/.ollama
+
+volumes:
+  ollama_data:
