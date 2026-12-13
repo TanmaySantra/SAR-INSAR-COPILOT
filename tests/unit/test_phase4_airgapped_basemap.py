@@ -26,6 +26,12 @@ def test_offline_basemap_style_and_png_tiles(api_client: TestClient) -> None:
     assert tile_resp.headers["content-type"] == "image/png"
     assert tile_resp.content.startswith(b"\x89PNG")
 
+    assert "terrain-dem" in body["sources"]
+    terrain_resp = api_client.get("/api/v1/basemap/terrain/12/2939/1680.png")
+    assert terrain_resp.status_code == 200
+    assert terrain_resp.headers["content-type"] == "image/png"
+    assert terrain_resp.content.startswith(b"\x89PNG")
+
 
 def test_production_cors_tightens_default_and_tls_certs(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch

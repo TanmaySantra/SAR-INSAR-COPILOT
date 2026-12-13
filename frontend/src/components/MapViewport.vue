@@ -3,7 +3,7 @@ import { computed, onBeforeUnmount, onMounted, ref, watch } from "vue";
 import maplibregl from "maplibre-gl";
 import "maplibre-gl/dist/maplibre-gl.css";
 import { MapboxOverlay } from "@deck.gl/mapbox";
-import { GeoJsonLayer, PathLayer, ScatterplotLayer } from "@deck.gl/layers";
+import { ColumnLayer, GeoJsonLayer, PathLayer, ScatterplotLayer } from "@deck.gl/layers";
 import AppIcon from "./AppIcon.vue";
 import SwipeSplitModal from "./SwipeSplitModal.vue";
 
@@ -78,6 +78,19 @@ function velocityToColor(feature) {
   if (velocity <= -3.0) return [245, 158, 11, 225];
   if (velocity >= 3.0) return [56, 189, 248, 225];
   return [16, 185, 129, 220];
+}
+
+function pointElevationMeters(feature) {
+  const p = feature?.properties || {};
+  if (
+    props.state.epochIndex >= 0 &&
+    Array.isArray(p.displacement_series_mm) &&
+    p.displacement_series_mm[props.state.epochIndex] !== undefined
+  ) {
+    return Math.max(30, Math.abs(Number(p.displacement_series_mm[props.state.epochIndex])) * 18);
+  }
+  const vel = Math.abs(Number(p.velocity_mm_yr ?? 0));
+  return Math.max(30, vel * 18);
 }
 
 function handleHover(info) {
@@ -178,33 +191,63 @@ function renderDeckLayers() {
 
   if (props.state.layers.psPoints && pointFeatures.length > 0) {
     const selectedId = props.state.selectedPoint?.point_id;
-    layers.push(
-      new ScatterplotLayer({
-        id: "insar-scatterers",
-        data: pointFeatures,
-        pickable: true,
-        radiusUnits: "pixels",
-        getPosition: (d) => d.geometry.coordinates,
-        getRadius: (d) => {
-          if (selectedId && d.properties?.point_id === selectedId) return 10;
-          return d.properties?.velocity_mm_yr <= -10 ? 7.5 : 5.5;
-        },
-        getFillColor: (d) => velocityToColor(d),
-        getLineColor: (d) =>
-          selectedId && d.properties?.point_id === selectedId
-            ? [243, 244, 246, 255]
-            : [9, 13, 22, 255],
-        lineWidthMinPixels: 1.5,
-        stroked: true,
-        updateTriggers: {
-          getFillColor: [props.state.epochIndex],
-          getRadius: [selectedId],
-          getLineColor: [selectedId],
-        },
-        onHover: handleHover,
-        onClick: handleClick,
-      })
-    );
+    if (props.state.terrain3d) {
+      layers.push(
+        new ColumnLayer({
+          id: "insar-scatterers-3d",
+          data: pointFeatures,
+          diskResolution: 14,
+          radius: 32,
+          extruded: true,
+          pickable: true,
+          elevationScale: 1,
+          getPosition: (d) => d.geometry.coordinates,
+          getFillColor: (d) => velocityToColor(d),
+          getLineColor: (d) =>
+            selectedId && d.properties?.point_id === selectedId
+              ? [243, 244, 246, 255]
+              : [9, 13, 22, 255],
+          getElevation: (d) => pointElevationMeters(d),
+          lineWidthMinPixels: 1,
+          stroked: true,
+          updateTriggers: {
+            getFillColor: [props.state.epochIndex],
+            getElevation: [props.state.epochIndex],
+            getLineColor: [selectedId],
+          },
+          onHover: handleHover,
+          onClick: handleClick,
+        })
+      );
+    } else {
+      layers.push(
+        new ScatterplotLayer({
+          id: "insar-scatterers",
+          data: pointFeatures,
+          pickable: true,
+          radiusUnits: "pixels",
+          getPosition: (d) => d.geometry.coordinates,
+          getRadius: (d) => {
+            if (selectedId && d.properties?.point_id === selectedId) return 10;
+            return d.properties?.velocity_mm_yr <= -10 ? 7.5 : 5.5;
+          },
+          getFillColor: (d) => velocityToColor(d),
+          getLineColor: (d) =>
+            selectedId && d.properties?.point_id === selectedId
+              ? [243, 244, 246, 255]
+              : [9, 13, 22, 255],
+          lineWidthMinPixels: 1.5,
+          stroked: true,
+          updateTriggers: {
+            getFillColor: [props.state.epochIndex],
+            getRadius: [selectedId],
+            getLineColor: [selectedId],
+          },
+          onHover: handleHover,
+          onClick: handleClick,
+        })
+      );
+    }
   }
 
   deckOverlay.setProps({ layers });
@@ -304,9 +347,40 @@ function togglePlayEpochs() {
   }, 450);
 }
 
+function applyTerrainState() {
+  if (!map) return;
+  if (!props.state.terrain3d) {
+    map.setTerrain(null);
+    return;
+  }
+  const sourceId = "terrain-dem";
+  if (!map.getSource(sourceId)) {
+    const apiBase = props.state.apiBase.replace(/\/+$/, "");
+    const tilesUrl =
+      props.state.basemapMode === "airgapped"
+        ? `${apiBase}/basemap/terrain/{z}/{x}/{y}.png`
+        : "https://s3.amazonaws.com/elevation-tiles-prod/terrarium/{z}/{x}/{y}.png";
+    map.addSource(sourceId, {
+      type: "raster-dem",
+      encoding: "terrarium",
+      tiles: [tilesUrl],
+      tileSize: 256,
+      maxzoom: 14,
+    });
+  }
+  map.setTerrain({ source: sourceId, exaggeration: 1.4 });
+}
+
 function toggle3D() {
   props.state.terrain3d = !props.state.terrain3d;
-  if (map) map.easeTo({ pitch: props.state.terrain3d ? 55 : 0, duration: 500 });
+  if (map) {
+    applyTerrainState();
+    map.easeTo({
+      pitch: props.state.terrain3d ? 55 : 0,
+      bearing: props.state.terrain3d ? -18 : 0,
+      duration: 500,
+    });
+  }
   renderDeckLayers();
 }
 
@@ -322,6 +396,7 @@ watch(
     if (map) {
       map.setStyle(getActiveBasemapStyle());
       map.once("styledata", () => {
+        applyTerrainState();
         if (props.state.cogOverlay) applyCogOverlay(props.state.cogOverlay);
       });
     }
@@ -439,7 +514,10 @@ onMounted(() => {
   });
   map.on("mouseup", finishInteractiveDrag);
   window.addEventListener("mouseup", finishInteractiveDrag);
-  map.on("load", () => renderDeckLayers());
+  map.on("load", () => {
+    applyTerrainState();
+    renderDeckLayers();
+  });
 });
 
 onBeforeUnmount(() => {
