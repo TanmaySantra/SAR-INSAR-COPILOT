@@ -80,7 +80,9 @@ def build_mcp_server(toolset: CopilotToolset | None = None) -> MCPServer:
     def run_sar_change_detection(
         sar_before_path: str,
         sar_after_path: str,
-        task: Literal["flood_change", "construction_change"] = "flood_change",
+        task: Literal[
+            "flood_change", "construction_change", "coherence_change"
+        ] = "flood_change",
         dem_path: str | None = None,
         threshold: float = 0.5,
         min_area_m2: float = 100.0,
@@ -124,6 +126,32 @@ def build_mcp_server(toolset: CopilotToolset | None = None) -> MCPServer:
     def get_insar_job_status(job_id: str) -> dict[str, Any]:
         """Check the execution status and results of a scheduled InSAR SBAS job."""
         return active_tools.get_insar_job_status(job_id)
+
+    @server.tool()
+    def forecast_insar_risk(
+        aoi_name: str,
+        horizon_days: int = 90,
+        critical_displacement_mm: float = -50.0,
+        rainfall_mm_recent: float = 0.0,
+    ) -> dict[str, Any]:
+        """Forecast displacement trajectory and Hybrid PEW+AEW early-warning level."""
+        return active_tools.forecast_insar_risk(
+            aoi_name=aoi_name,
+            horizon_days=horizon_days,
+            critical_displacement_mm=critical_displacement_mm,
+            rainfall_mm_recent=rainfall_mm_recent,
+        )
+
+    @server.tool()
+    def decompose_2d_los(
+        asc_aoi_name: str,
+        desc_aoi_name: str,
+    ) -> dict[str, Any]:
+        """Decompose Ascending + Descending LOS into Vertical & East-West vectors."""
+        return active_tools.decompose_2d_los(
+            asc_aoi_name=asc_aoi_name,
+            desc_aoi_name=desc_aoi_name,
+        )
 
     return server
 

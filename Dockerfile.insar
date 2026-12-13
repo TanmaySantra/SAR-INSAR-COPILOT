@@ -1,0 +1,34 @@
+FROM python:3.11-slim
+
+WORKDIR /app
+
+ENV PYTHONDONTWRITEBYTECODE=1 \
+    PYTHONUNBUFFERED=1 \
+    PIP_DEFAULT_TIMEOUT=600 \
+    PIP_RETRIES=20
+
+RUN apt-get update && apt-get install -y --no-install-recommends \
+    build-essential \
+    libgdal-dev \
+    gdal-bin \
+    snaphu \
+    libhdf5-dev \
+    curl \
+    git \
+    && rm -rf /var/lib/apt/lists/*
+
+COPY pyproject.toml README.md ./
+
+RUN --mount=type=cache,target=/root/.cache/pip \
+    for n in 1 2 3 4; do \
+      pip install --timeout 600 --retries 20 \
+      -e ".[insar,worker]" && break || { [ "$n" -eq 4 ] && exit 1; echo "Pip retry $n/4"; sleep 5; }; \
+    done
+
+COPY src ./src
+COPY configs ./configs
+COPY scripts ./scripts
+
+RUN pip install --no-deps --no-build-isolation -e .
+
+CMD ["python", "-m", "sar_copilot.workers.runner", "--mode", "celery", "--concurrency", "1"]

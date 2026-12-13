@@ -17,6 +17,59 @@ from sar_copilot.utils.geo import rows_to_geojson_feature_collection, validate_b
 logger = logging.getLogger(__name__)
 
 
+_HIGH_RISK_SQL = """
+    SELECT point_id, lat, lon, velocity_mm_yr, coherence
+    FROM read_parquet(?)
+    WHERE velocity_mm_yr <= ? AND coherence >= ?
+    ORDER BY velocity_mm_yr ASC
+    LIMIT ?
+"""
+
+_HIGH_RISK_BBOX_SQL = """
+    SELECT point_id, lat, lon, velocity_mm_yr, coherence
+    FROM read_parquet(?)
+    WHERE velocity_mm_yr <= ? AND coherence >= ?
+      AND lon BETWEEN ? AND ? AND lat BETWEEN ? AND ?
+    ORDER BY velocity_mm_yr ASC
+    LIMIT ?
+"""
+
+_INTERSECT_BASE_PREFIX = """
+    SELECT
+        p.point_id,
+        p.lat,
+        p.lon,
+        p.velocity_mm_yr,
+        p.coherence,
+        a.asset_id,
+        a.asset_name,
+        a.asset_type
+    FROM read_parquet(?) AS p
+    JOIN read_parquet(?) AS a
+"""
+
+_INTERSECT_STATIC_WHERE = """
+    WHERE p.coherence >= ?
+      AND (CAST(? AS DOUBLE) IS NULL OR p.velocity_mm_yr <= CAST(? AS DOUBLE))
+      AND (CAST(? AS VARCHAR) IS NULL OR LOWER(a.asset_type) = LOWER(CAST(? AS VARCHAR)))
+      AND (CAST(? AS VARCHAR) IS NULL OR LOWER(a.asset_name) LIKE LOWER(CAST(? AS VARCHAR)))
+    ORDER BY p.velocity_mm_yr ASC
+    LIMIT ?
+"""
+
+_INTERSECT_ST_INTERSECTS_SQL = (
+    _INTERSECT_BASE_PREFIX
+    + " ON ST_Intersects(ST_GeomFromText(a.geometry_wkt), ST_Point(p.lon, p.lat)) "
+    + _INTERSECT_STATIC_WHERE
+)
+
+_INTERSECT_ST_DWITHIN_SQL = (
+    _INTERSECT_BASE_PREFIX
+    + " ON ST_DWithin(ST_GeomFromText(a.geometry_wkt), ST_Point(p.lon, p.lat), ?) "
+    + _INTERSECT_STATIC_WHERE
+)
+
+
 class SpatialLake:
     """Manages and queries InSAR GeoParquet tables & asset polygons using DuckDB Spatial."""
 
@@ -136,27 +189,28 @@ class SpatialLake:
         if not parquet_file.exists():
             return []
 
-        where_clauses = ["velocity_mm_yr <= ?", "coherence >= ?"]
-        params: list[Any] = [max_velocity_mm_yr, min_coherence]
-
-        if bbox is not None:
-            min_lon, min_lat, max_lon, max_lat = validate_bbox(bbox)
-            where_clauses.append("lon BETWEEN ? AND ? AND lat BETWEEN ? AND ?")
-            params.extend([min_lon, max_lon, min_lat, max_lat])
-
-        params.append(limit)
-        where_sql = " AND ".join(where_clauses)
-
         con, _ = self._connect(load_spatial=False)
         try:
-            query = f"""
-                SELECT point_id, lat, lon, velocity_mm_yr, coherence
-                FROM read_parquet(?)
-                WHERE {where_sql}
-                ORDER BY velocity_mm_yr ASC
-                LIMIT ?
-            """
-            rows = con.execute(query, [str(parquet_file), *params]).fetchall()
+            if bbox is not None:
+                min_lon, min_lat, max_lon, max_lat = validate_bbox(bbox)
+                rows = con.execute(
+                    _HIGH_RISK_BBOX_SQL,
+                    [
+                        str(parquet_file),
+                        max_velocity_mm_yr,
+                        min_coherence,
+                        min_lon,
+                        max_lon,
+                        min_lat,
+                        max_lat,
+                        limit,
+                    ],
+                ).fetchall()
+            else:
+                rows = con.execute(
+                    _HIGH_RISK_SQL,
+                    [str(parquet_file), max_velocity_mm_yr, min_coherence, limit],
+                ).fetchall()
             cols = ["point_id", "lat", "lon", "velocity_mm_yr", "coherence"]
             return [dict(zip(cols, row, strict=True)) for row in rows]
         finally:
@@ -181,58 +235,33 @@ class SpatialLake:
         con, spatial_ready = self._connect(load_spatial=True)
         try:
             if spatial_ready:
-                where_clauses = ["p.coherence >= ?"]
-                params: list[Any] = [str(points_parquet), str(assets_parquet), min_coherence]
-
-                if max_velocity_mm_yr is not None:
-                    where_clauses.append("p.velocity_mm_yr <= ?")
-                    params.append(max_velocity_mm_yr)
-                if asset_type:
-                    where_clauses.append("LOWER(a.asset_type) = LOWER(?)")
-                    params.append(asset_type)
-                if asset_name:
-                    where_clauses.append("LOWER(a.asset_name) LIKE LOWER(?)")
-                    params.append(f"%{asset_name}%")
-
+                name_pattern = f"%{asset_name}%" if asset_name else None
+                filter_params: list[Any] = [
+                    min_coherence,
+                    max_velocity_mm_yr,
+                    max_velocity_mm_yr,
+                    asset_type,
+                    asset_type,
+                    name_pattern,
+                    name_pattern,
+                    limit,
+                ]
                 if buffer_meters > 0.0:
                     buffer_deg = buffer_meters / 111_320.0
-                    spatial_pred = (
-                        "ST_DWithin(ST_GeomFromText(a.geometry_wkt), ST_Point(p.lon, p.lat), ?)"
-                    )
-                    on_params = [buffer_deg]
+                    exec_params: list[Any] = [
+                        str(points_parquet),
+                        str(assets_parquet),
+                        buffer_deg,
+                        *filter_params,
+                    ]
+                    rows = con.execute(_INTERSECT_ST_DWITHIN_SQL, exec_params).fetchall()
                 else:
-                    spatial_pred = (
-                        "ST_Intersects(ST_GeomFromText(a.geometry_wkt), ST_Point(p.lon, p.lat))"
-                    )
-                    on_params = []
-
-                params.append(limit)
-                where_sql = " AND ".join(where_clauses)
-
-                query = f"""
-                    SELECT
-                        p.point_id,
-                        p.lat,
-                        p.lon,
-                        p.velocity_mm_yr,
-                        p.coherence,
-                        a.asset_id,
-                        a.asset_name,
-                        a.asset_type
-                    FROM read_parquet(?) AS p
-                    JOIN read_parquet(?) AS a
-                      ON {spatial_pred}
-                    WHERE {where_sql}
-                    ORDER BY p.velocity_mm_yr ASC
-                    LIMIT ?
-                """
-                exec_params = [
-                    str(points_parquet),
-                    str(assets_parquet),
-                    *on_params,
-                    *params[2:],
-                ]
-                rows = con.execute(query, exec_params).fetchall()
+                    exec_params = [
+                        str(points_parquet),
+                        str(assets_parquet),
+                        *filter_params,
+                    ]
+                    rows = con.execute(_INTERSECT_ST_INTERSECTS_SQL, exec_params).fetchall()
                 cols = [
                     "point_id",
                     "lat",
@@ -316,35 +345,63 @@ class SpatialLake:
         bbox: tuple[float, float, float, float] | None = None,
         limit: int = 5000,
     ) -> dict[str, Any]:
-        """Export filtered InSAR points from GeoParquet as a GeoJSON FeatureCollection."""
+        """Export filtered InSAR points or polygon layers from GeoParquet as GeoJSON."""
         if not parquet_file.exists():
             return {"type": "FeatureCollection", "features": []}
 
-        where_clauses = ["coherence >= ?"]
-        params: list[Any] = [str(parquet_file), min_coherence]
-
-        if max_velocity_mm_yr is not None:
-            where_clauses.append("velocity_mm_yr <= ?")
-            params.append(max_velocity_mm_yr)
-        if bbox is not None:
-            min_lon, min_lat, max_lon, max_lat = validate_bbox(bbox)
-            where_clauses.append("lon BETWEEN ? AND ? AND lat BETWEEN ? AND ?")
-            params.extend([min_lon, max_lon, min_lat, max_lat])
-
-        params.append(limit)
-        where_sql = " AND ".join(where_clauses)
-
         con, _ = self._connect(load_spatial=False)
         try:
+            desc_rows = con.execute(
+                "DESCRIBE SELECT * FROM read_parquet(?)", [str(parquet_file)]
+            ).fetchall()
+            available_cols = {str(r[0]) for r in desc_rows}
+
+            if "lat" not in available_cols or "lon" not in available_cols:
+                # Non-point polygon/vector layers (assets or vectorized GeoAI alerts).
+                gdf = gpd.read_parquet(parquet_file).head(limit)
+                return dict(gdf.__geo_interface__)
+
+            where_clauses: list[str] = []
+            params: list[Any] = [str(parquet_file)]
+            if "coherence" in available_cols:
+                where_clauses.append("coherence >= ?")
+                params.append(min_coherence)
+            if max_velocity_mm_yr is not None and "velocity_mm_yr" in available_cols:
+                where_clauses.append("velocity_mm_yr <= ?")
+                params.append(max_velocity_mm_yr)
+            if bbox is not None:
+                min_lon, min_lat, max_lon, max_lat = validate_bbox(bbox)
+                where_clauses.append("lon BETWEEN ? AND ? AND lat BETWEEN ? AND ?")
+                params.extend([min_lon, max_lon, min_lat, max_lat])
+
+            params.append(limit)
+            where_sql = f"WHERE {' AND '.join(where_clauses)}" if where_clauses else ""
+            order_sql = "ORDER BY velocity_mm_yr ASC" if "velocity_mm_yr" in available_cols else ""
+            desired_cols = [
+                "point_id",
+                "lat",
+                "lon",
+                "velocity_mm_yr",
+                "coherence",
+                "severity",
+                "acceleration_mm_yr2",
+                "changepoints",
+                "changepoint_dates",
+                "dates",
+                "displacement_series_mm",
+                "scatterer_type",
+                "aoi_name",
+            ]
+            cols = [c for c in desired_cols if c in available_cols]
+            select_sql = ", ".join(cols)
             query = f"""
-                SELECT point_id, lat, lon, velocity_mm_yr, coherence
+                SELECT {select_sql}
                 FROM read_parquet(?)
-                WHERE {where_sql}
-                ORDER BY velocity_mm_yr ASC
+                {where_sql}
+                {order_sql}
                 LIMIT ?
             """
             rows = con.execute(query, params).fetchall()
-            cols = ["point_id", "lat", "lon", "velocity_mm_yr", "coherence"]
             records = [dict(zip(cols, row, strict=True)) for row in rows]
         finally:
             con.close()

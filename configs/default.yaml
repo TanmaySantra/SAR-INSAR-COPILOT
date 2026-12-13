@@ -13,6 +13,7 @@ insar:
   coherence_threshold: 0.45
   subsidence_alert_mm_per_year: -10.0
   min_scenes: 6
+  changepoint_penalty: 3.0
 
 geoai:
   foundation_model: "ibm-esa-geospatial/TerraMind-1.0-base"

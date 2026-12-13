@@ -49,3 +49,50 @@ class SubsidenceQueryResponse(BaseModel):
     count: int
     alerts: list[SubsidenceAlertPoint]
     geojson: FeatureCollectionResponse
+
+
+class AssetUploadGeoJSONRequest(BaseModel):
+    """JSON payload to register custom infrastructure asset polygons in SpatialLake."""
+
+    dataset_name: str = Field(default="demo_assets.parquet", min_length=1)
+    default_asset_type: str = Field(default="infrastructure", min_length=1)
+    geojson: dict[str, Any]
+    append: bool = True
+
+
+class AssetUploadResponse(BaseModel):
+    """Summary after uploading custom asset footprints into GeoParquet."""
+
+    dataset: str
+    asset_count: int
+    asset_types: list[str]
+    bounds: list[float]
+    output_parquet: str
+    geojson: FeatureCollectionResponse
+
+
+class DatasetCatalogResponse(BaseModel):
+    """Inventory of GeoParquet tables and COG overlays in the Spatial Lake."""
+
+    parquets: list[dict[str, Any]] = Field(default_factory=list)
+    cogs: list[dict[str, Any]] = Field(default_factory=list)
+
+
+class TransectProfileRequest(BaseModel):
+    """Cross-section transect line coordinates over an InSAR dataset."""
+
+    dataset: str = Field(default="demo_insar.parquet", min_length=1)
+    start_lon: float
+    start_lat: float
+    end_lon: float
+    end_lat: float
+    buffer_m: float = Field(default=200.0, gt=0.0, le=5000.0)
+    min_coherence: float = Field(default=0.0, ge=0.0, le=1.0)
+
+
+class TransectProfileResponse(BaseModel):
+    """Ordered displacement and elevation samples along a transect profile."""
+
+    length_m: float
+    sample_count: int
+    samples: list[dict[str, Any]] = Field(default_factory=list)

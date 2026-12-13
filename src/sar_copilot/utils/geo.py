@@ -4,11 +4,25 @@ from __future__ import annotations
 
 from typing import Any
 
+import numpy as np
 from pyproj import CRS
 from shapely import wkt as shapely_wkt
 from shapely.geometry import Point, mapping
 
 from sar_copilot.core.exceptions import ValidationDomainError
+
+
+def _to_json_safe(value: Any) -> Any:
+    """Recursively normalize NumPy arrays and scalars into JSON-safe primitives."""
+    if isinstance(value, np.ndarray):
+        return [_to_json_safe(v) for v in value.tolist()]
+    if isinstance(value, np.generic):
+        return value.item()
+    if isinstance(value, list):
+        return [_to_json_safe(v) for v in value]
+    if isinstance(value, dict):
+        return {str(k): _to_json_safe(v) for k, v in value.items()}
+    return value
 
 
 def validate_bbox(bbox: tuple[float, float, float, float]) -> tuple[float, float, float, float]:
@@ -60,7 +74,7 @@ def rows_to_geojson_feature_collection(
     """Serialize tabular spatial rows into a GeoJSON FeatureCollection."""
     features: list[dict[str, Any]] = []
     for row in rows:
-        props = dict(row)
+        props = {k: _to_json_safe(v) for k, v in row.items()}
         geom_dict: dict[str, Any] | None = None
 
         if geometry_wkt_key and geometry_wkt_key in props and props[geometry_wkt_key]:

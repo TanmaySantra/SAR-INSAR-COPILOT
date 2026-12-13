@@ -3,17 +3,36 @@
 from __future__ import annotations
 
 import logging
+import threading
 from datetime import UTC, datetime
 from pathlib import Path
 from typing import Any
 
 from sar_copilot.core.config import get_settings
 from sar_copilot.pipelines.geoai.terramind_runner import GeoAIInferenceRequest, TerraMindRunner
-from sar_copilot.pipelines.insar.sbas_processor import InSARJobConfig, SBASProcessor
+from sar_copilot.pipelines.insar.sbas_processor import (
+    InSARJobConfig,
+    SBASProcessor,
+    _resolve_safe_subpath,
+)
 from sar_copilot.workers.celery_app import celery_app
 from sar_copilot.workers.queue import JobRecord, PersistentJobStore
+from sar_copilot.workers.watchlists import WatchlistStore, run_watchlist_once
 
 logger = logging.getLogger(__name__)
+_STORE_LOCK = threading.RLock()
+_JOB_STORES: dict[tuple[str, str], PersistentJobStore] = {}
+
+
+def _get_job_store(jobs_dir: Path, db_dsn: str) -> PersistentJobStore:
+    """Return a cached PersistentJobStore per (jobs_dir, db_dsn) to avoid per-call allocation."""
+    key = (str(jobs_dir.resolve()), db_dsn.strip())
+    with _STORE_LOCK:
+        store = _JOB_STORES.get(key)
+        if store is None:
+            store = PersistentJobStore(jobs_dir, db_dsn=db_dsn)
+            _JOB_STORES[key] = store
+        return store
 
 
 def run_sbas_job_task(
@@ -34,7 +53,8 @@ def _update_store_status(
     result: dict[str, Any] | None = None,
     error: str | None = None,
 ) -> None:
-    store = PersistentJobStore(jobs_dir)
+    settings = get_settings()
+    store = _get_job_store(jobs_dir, settings.postgres_dsn)
     now = datetime.now(UTC).isoformat()
     existing = store.load(job_id) or JobRecord(
         job_id=job_id,
@@ -64,6 +84,12 @@ def execute_sbas_celery(self: Any, job_payload: dict[str, Any]) -> dict[str, Any
 
     _update_store_status(jobs_dir, job_id, "insar_sbas", "running")
     try:
+        raw_out = Path(str(job_payload["output_parquet"]))
+        geo_root = settings.geoparquet_dir.resolve()
+        resolved_out = (raw_out if raw_out.is_absolute() else geo_root / raw_out).resolve()
+        if geo_root not in resolved_out.parents:
+            raise ValueError(f"output_parquet {raw_out!r} escapes {settings.geoparquet_dir}")
+        safe_out = _resolve_safe_subpath(geo_root, resolved_out.name)
         cfg = InSARJobConfig(
             aoi_name=str(job_payload["aoi_name"]),
             bbox=tuple(float(v) for v in job_payload["bbox"]),  # type: ignore[arg-type]
@@ -79,8 +105,14 @@ def execute_sbas_celery(self: Any, job_payload: dict[str, Any]) -> dict[str, Any
                     "alert_velocity_mm_yr", settings.insar_subsidence_alert_mm_per_year
                 )
             ),
-            output_parquet=Path(str(job_payload["output_parquet"])),
+            changepoint_penalty=float(
+                job_payload.get("changepoint_penalty", settings.insar_changepoint_penalty)
+            ),
+            output_parquet=safe_out,
             backend=job_payload.get("backend", "auto"),
+            sensor=job_payload.get("sensor", "SENTINEL1_C"),
+            processing_mode=job_payload.get("processing_mode", "sbas"),
+            apply_tdad=bool(job_payload.get("apply_tdad", False)),
             asf_username=job_payload.get("asf_username") or settings.asf_username or None,
             asf_password=job_payload.get("asf_password") or settings.asf_password or None,
         )
@@ -127,3 +159,16 @@ def execute_geoai_celery(self: Any, job_payload: dict[str, Any]) -> dict[str, An
         logger.exception("Celery GeoAI task %s failed", job_id)
         _update_store_status(jobs_dir, job_id, "geoai_predict", "failed", error=str(exc))
         raise
+
+
+@celery_app.task(name="sar_copilot.workers.tasks.poll_watchlists_celery")
+def poll_watchlists_celery() -> list[dict[str, Any]]:
+    """Celery Beat scheduled task polling all active AOI monitoring watchlists."""
+    settings = get_settings()
+    store = WatchlistStore(settings.data_dir / "watchlists.json")
+    results: list[dict[str, Any]] = []
+    for item in store.list_items():
+        if not item.active:
+            continue
+        results.append(run_watchlist_once(item, settings, store=store))
+    return results

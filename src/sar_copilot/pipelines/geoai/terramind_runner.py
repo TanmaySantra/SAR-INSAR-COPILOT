@@ -12,6 +12,11 @@ import rasterio
 from rasterio.enums import Resampling
 from rasterio.warp import reproject
 
+from sar_copilot.pipelines.geoai.coherence import (
+    apply_prior_attention_change_head,
+    compute_coherence_change_map,
+    compute_sar_to_optical_confidence,
+)
 from sar_copilot.utils.cog import build_titiler_urls, write_cog
 
 logger = logging.getLogger(__name__)
@@ -21,7 +26,7 @@ logger = logging.getLogger(__name__)
 class GeoAIInferenceRequest:
     """Request parameters for multimodal SAR change detection or SAR-to-Optical translation."""
 
-    task: Literal["flood_change", "construction_change", "sar_to_optical"]
+    task: Literal["flood_change", "construction_change", "coherence_change", "sar_to_optical"]
     sar_before_path: Path
     sar_after_path: Path
     output_cog_path: Path
@@ -34,6 +39,8 @@ class GeoAIInferenceRequest:
     threshold: float = 0.5
     device: str = "auto"
     backend: Literal["auto", "terratorch", "sar_physics"] = "auto"
+    use_prior_attention_head: bool = False
+    ccd_window_size: int = 5
     titiler_url: str = "http://localhost:8080"
     cog_dir: Path | None = None
 
@@ -372,6 +379,12 @@ class TerraMindRunner:
             prob = _sigmoid(raw_logit)
             return np.clip(prob[np.newaxis, :, :], 0.0, 1.0).astype(np.float32)
 
+        if task == "coherence_change":
+            ccd_prob, _, _ = compute_coherence_change_map(
+                sar_before_db, sar_after_db, window_size=5
+            )
+            return np.clip(ccd_prob[np.newaxis, :, :], 0.0, 1.0).astype(np.float32)
+
         if task == "sar_to_optical":
             r = np.clip((vv_a + 25.0) / 25.0, 0.0, 1.0)
             g = np.clip((vh_a + 30.0) / 25.0, 0.0, 1.0)
@@ -483,6 +496,25 @@ class TerraMindRunner:
             resolved_device=resolved_device,
         )
 
+        if request.task == "coherence_change":
+            ccd_prob, ccd_unc, ccd_meta = compute_coherence_change_map(
+                sar_before_db,
+                sar_after_db,
+                window_size=request.ccd_window_size,
+            )
+            # Blend tiled backbone output with fine-grained spatial CCD when TerraTorch ran.
+            if backend_used == "terratorch":
+                prediction = np.clip(0.45 * prediction + 0.55 * ccd_prob[np.newaxis], 0.0, 1.0)
+            else:
+                prediction = ccd_prob[np.newaxis, :, :]
+            extra_ccd_stats: dict[str, Any] = {
+                "mean_coherence": ccd_meta.mean_coherence,
+                "mean_coherence_loss": ccd_meta.mean_coherence_loss,
+                "mean_uncertainty": round(float(np.mean(ccd_unc)), 4),
+            }
+        else:
+            extra_ccd_stats = {}
+
         valid_mask = np.isfinite(sar_before_db[0]) & np.isfinite(sar_after_db[0])
 
         if request.task == "sar_to_optical":
@@ -497,13 +529,24 @@ class TerraMindRunner:
                 descriptions=("red_proxy", "green_proxy", "blue_proxy"),
                 overview_resampling="bilinear",
             )
+            conf = compute_sar_to_optical_confidence(sar_after_db, rgb_uint8)
             summary_stats: dict[str, Any] = {
                 "bands": 3,
                 "dtype": "uint8",
                 "valid_pixels": int(np.sum(valid_mask)),
+                "structural_confidence_score": conf.structural_confidence_score,
+                "hallucination_risk": conf.hallucination_risk,
             }
         else:
             prob_map = np.clip(prediction[0], 0.0, 1.0).astype(np.float32)
+            uncertainty_map = (4.0 * prob_map * (1.0 - prob_map)).astype(np.float32)
+            if request.use_prior_attention_head:
+                prob_map, uncertainty_map = apply_prior_attention_change_head(
+                    prob_map,
+                    sar_before_db,
+                    sar_after_db,
+                    task=request.task,
+                )
             binary_mask = (prob_map >= request.threshold).astype(np.float32)
             prob_out = np.where(valid_mask, prob_map, -9999.0).astype(np.float32)
             mask_out = np.where(valid_mask, binary_mask, -9999.0).astype(np.float32)
@@ -532,6 +575,10 @@ class TerraMindRunner:
                 "mean_probability": round(float(np.mean(prob_map[valid_mask])), 4)
                 if np.any(valid_mask)
                 else 0.0,
+                "mean_uncertainty": round(float(np.mean(uncertainty_map[valid_mask])), 4)
+                if np.any(valid_mask)
+                else 0.0,
+                **extra_ccd_stats,
             }
 
         titiler_urls = build_titiler_urls(

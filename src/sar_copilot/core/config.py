@@ -28,6 +28,9 @@ class Settings(BaseSettings):
     log_json: bool = False
     api_prefix: str = "/api/v1"
     api_key: str = ""
+    jwt_secret: str = ""
+    jwt_algorithm: str = "HS256"
+    enforce_rbac: bool = False
     cors_origins: list[str] = Field(default_factory=lambda: ["*"])
 
     config_path: Path = Path("configs/default.yaml")
@@ -36,6 +39,14 @@ class Settings(BaseSettings):
     geoparquet_dir: Path = Path("./data/geoparquet")
     cog_dir: Path = Path("./data/cogs")
     models_weights_dir: Path = Path("./models_weights")
+    storage_backend: Literal["local", "s3"] = "local"
+    s3_bucket: str = ""
+    s3_endpoint_url: str = ""
+    s3_region: str = "us-east-1"
+    postgres_dsn: str = ""
+    state_backend: Literal["auto", "json", "sql"] = "auto"
+    basemap_mode: Literal["auto", "offline", "online"] = "auto"
+    basemap_style_url: str = ""
 
     stac_api_url: str = "https://planetarycomputer.microsoft.com/api/stac/v1"
     stac_sar_collection: str = "sentinel-1-rtc"
@@ -46,6 +57,7 @@ class Settings(BaseSettings):
     insar_coherence_threshold: float = 0.45
     insar_subsidence_alert_mm_per_year: float = -10.0
     insar_min_scenes: int = 6
+    insar_changepoint_penalty: float = 3.0
     asf_username: str = ""
     asf_password: str = ""
 
@@ -110,12 +122,17 @@ def _apply_yaml_defaults(settings: Settings) -> Settings:
         )
     if "insar_min_scenes" not in fields_set and "min_scenes" in insar_cfg:
         updates["insar_min_scenes"] = int(insar_cfg["min_scenes"])
+    if "insar_changepoint_penalty" not in fields_set and "changepoint_penalty" in insar_cfg:
+        updates["insar_changepoint_penalty"] = float(insar_cfg["changepoint_penalty"])
     if "geoai_model_id" not in fields_set and "foundation_model" in geoai_cfg:
         updates["geoai_model_id"] = geoai_cfg["foundation_model"]
     if "geoai_chip_size" not in fields_set and "chip_size" in geoai_cfg:
         updates["geoai_chip_size"] = int(geoai_cfg["chip_size"])
     if "geoai_device" not in fields_set and "device" in geoai_cfg:
         updates["geoai_device"] = str(geoai_cfg["device"])
+
+    if settings.app_env.lower() == "production" and "cors_origins" not in fields_set:
+        updates["cors_origins"] = ["https://localhost", "http://localhost:8000"]
 
     return settings.model_copy(update=updates) if updates else settings
 

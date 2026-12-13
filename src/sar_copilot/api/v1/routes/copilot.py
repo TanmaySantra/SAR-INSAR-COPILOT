@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 from fastapi import APIRouter, Depends
+from fastapi.responses import StreamingResponse
 
 from sar_copilot.api.deps import get_copilot_service, require_api_key
 from sar_copilot.schemas.copilot import CopilotChatRequest, CopilotChatResponse
@@ -18,3 +19,12 @@ def chat(
 ) -> CopilotChatResponse:
     """Execute a natural-language spatial analytics query via LangGraph / MCP tools."""
     return service.chat(payload)
+
+
+@router.post("/chat/stream")
+def chat_stream(
+    payload: CopilotChatRequest,
+    service: CopilotService = Depends(get_copilot_service),  # noqa: B008
+) -> StreamingResponse:
+    """Stream Plan-and-React execution steps and final payload over Server-Sent Events."""
+    return StreamingResponse(service.chat_stream(payload), media_type="text/event-stream")

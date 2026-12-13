@@ -13,6 +13,7 @@ class CopilotChatRequest(BaseModel):
     """Natural-language spatial query payload."""
 
     prompt: str = Field(..., min_length=1, max_length=4000)
+    session_id: str | None = Field(default=None, max_length=80)
 
 
 class MapLayerPayload(BaseModel):
@@ -40,6 +41,9 @@ class CopilotChatResponse(BaseModel):
 
     reply: str
     mode: str
+    session_id: str | None = None
+    plan: list[str] = Field(default_factory=list)
+    reflection_retries: int = 0
     alerts: list[dict[str, Any]] = Field(default_factory=list)
     map_layers: list[MapLayerPayload] = Field(default_factory=list)
     tool_trace: list[ToolTraceItem] = Field(default_factory=list)

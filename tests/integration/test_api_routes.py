@@ -333,7 +333,55 @@ def test_v1_copilot_chat_dam_a_intersection(
 
 
 def test_frontend_viewer_served_at_root(api_client: TestClient) -> None:
+    import re
+
     resp = api_client.get("/")
     assert resp.status_code == 200
     assert "All-Weather SAR + InSAR Copilot" in resp.text
     assert "deck.gl" in resp.text
+
+    asset_match = re.search(r'src="(/assets/[^"]+\.js)"', resp.text)
+    if asset_match:
+        asset_resp = api_client.get(asset_match.group(1))
+        assert asset_resp.status_code == 200
+
+
+def test_end_to_end_export_preserves_timeseries_and_telemetry(api_client: TestClient) -> None:
+    resp = api_client.post(
+        "/api/v1/insar/jobs",
+        json={
+            "aoi_name": "e2e_audit_aoi",
+            "bbox": {"min_lon": 78.47, "min_lat": 30.37, "max_lon": 78.49, "max_lat": 30.39},
+            "date_range": {"start_date": "2026-01-01", "end_date": "2026-05-01"},
+            "backend": "synthetic",
+        },
+    )
+    assert resp.status_code == 202
+    job_id = resp.json()["job_id"]
+
+    # Wait briefly for local ThreadPool completion
+    import time
+
+    for _ in range(25):
+        st = api_client.get(f"/api/v1/insar/jobs/{job_id}").json()
+        if st["status"] == "completed":
+            break
+        time.sleep(0.1)
+    assert st["status"] == "completed"
+
+    fc_resp = api_client.get("/api/v1/lake/export-geojson?dataset=e2e_audit_aoi_insar.parquet")
+    assert fc_resp.status_code == 200
+    features = fc_resp.json()["features"]
+    assert len(features) > 0
+    first_props = features[0]["properties"]
+    assert "displacement_series_mm" in first_props
+    assert isinstance(first_props["displacement_series_mm"], list)
+    assert "changepoints" in first_props
+
+    usage_resp = api_client.get("/api/v1/admin/usage")
+    assert usage_resp.status_code == 200
+    assert usage_resp.json()["default"]["insar_jobs"] >= 1
+
+    audit_resp = api_client.get("/api/v1/admin/audit-logs")
+    assert audit_resp.status_code == 200
+    assert any(item["action"] == "insar.job_submitted" for item in audit_resp.json())

@@ -9,7 +9,11 @@ from sar_copilot.core.config import Settings, get_settings
 from sar_copilot.core.exceptions import SarCopilotError
 from sar_copilot.schemas.common import BBox, DateRange
 from sar_copilot.schemas.geoai import ChangeDetectionRequest
-from sar_copilot.schemas.insar import InSARJobRequest
+from sar_copilot.schemas.insar import (
+    Decompose2DRequest,
+    InSARForecastRequest,
+    InSARJobRequest,
+)
 from sar_copilot.schemas.lake import SubsidenceQueryRequest
 from sar_copilot.schemas.stac import STACSearchRequest
 from sar_copilot.services.geoai_service import GeoAIService
@@ -131,7 +135,9 @@ class CopilotToolset:
         self,
         sar_before_path: str,
         sar_after_path: str,
-        task: Literal["flood_change", "construction_change"] = "flood_change",
+        task: Literal[
+            "flood_change", "construction_change", "coherence_change"
+        ] = "flood_change",
         dem_path: str | None = None,
         threshold: float = 0.5,
         min_area_m2: float = 100.0,
@@ -194,6 +200,44 @@ class CopilotToolset:
         except SarCopilotError as exc:
             return {"error": str(exc), "job_id": job_id, "status": "not_found"}
 
+    def forecast_insar_risk(
+        self,
+        aoi_name: str,
+        horizon_days: int = 90,
+        critical_displacement_mm: float = -50.0,
+        rainfall_mm_recent: float = 0.0,
+    ) -> dict[str, Any]:
+        """Forecast displacement trajectory and Hybrid PEW+AEW early-warning tier."""
+        try:
+            res = self.insar_service.forecast_aoi(
+                InSARForecastRequest(
+                    aoi_name=aoi_name,
+                    horizon_days=horizon_days,
+                    critical_displacement_mm=critical_displacement_mm,
+                    rainfall_mm_recent=rainfall_mm_recent,
+                )
+            )
+            return res.model_dump()
+        except SarCopilotError as exc:
+            return {"error": str(exc), "aoi_name": aoi_name}
+
+    def decompose_2d_los(
+        self,
+        asc_aoi_name: str,
+        desc_aoi_name: str,
+    ) -> dict[str, Any]:
+        """Decompose Ascending + Descending LOS into Vertical and East-West vectors."""
+        try:
+            res = self.insar_service.decompose_asc_desc(
+                Decompose2DRequest(
+                    asc_aoi_name=asc_aoi_name,
+                    desc_aoi_name=desc_aoi_name,
+                )
+            )
+            return res.model_dump()
+        except SarCopilotError as exc:
+            return {"error": str(exc), "paired_count": 0}
+
     def as_langchain_tools(self) -> list[Any]:
         """Expose all tools as LangChain StructuredTools for LangGraph binding."""
         from langchain_core.tools import StructuredTool
@@ -205,5 +249,7 @@ class CopilotToolset:
             self.run_sar_change_detection,
             self.schedule_insar_stack,
             self.get_insar_job_status,
+            self.forecast_insar_risk,
+            self.decompose_2d_los,
         ]
         return [StructuredTool.from_function(fn) for fn in callables]

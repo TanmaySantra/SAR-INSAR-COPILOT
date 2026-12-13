@@ -29,6 +29,18 @@ def create_celery_app(
         task_acks_late=True,
         worker_prefetch_multiplier=1,
         task_default_queue="sar_insar_default",
+        broker_connection_retry_on_startup=False,
+        broker_transport_options={
+            "socket_connect_timeout": 3.0,
+            "socket_timeout": 5.0,
+            "retry_policy": {"timeout": 3.0, "max_retries": 1},
+        },
+        beat_schedule={
+            "poll-aoi-watchlists-every-12h": {
+                "task": "sar_copilot.workers.tasks.poll_watchlists_celery",
+                "schedule": 43_200.0,
+            }
+        },
     )
     return app
 

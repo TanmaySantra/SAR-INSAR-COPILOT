@@ -2,7 +2,9 @@
 
 from __future__ import annotations
 
+import importlib.util
 import logging
+import shutil
 from dataclasses import dataclass
 from datetime import date, timedelta
 from pathlib import Path
@@ -15,6 +17,8 @@ from pyproj import Transformer
 from shapely.geometry import box
 
 from sar_copilot.pipelines.insar.anomaly import score_insar_dataframe
+from sar_copilot.pipelines.insar.ps_insar import NISARProcessor, merge_hybrid_ps_sbas
+from sar_copilot.pipelines.insar.tdad import apply_tdad_to_insar_dataframe
 from sar_copilot.pipelines.lake.duckdb_store import SpatialLake
 from sar_copilot.utils.geo import validate_bbox
 
@@ -33,10 +37,26 @@ class InSARJobConfig:
     coherence_threshold: float = 0.45
     min_scenes: int = 6
     alert_velocity_mm_yr: float = -10.0
+    changepoint_penalty: float = 3.0
     output_parquet: Path = Path("./data/geoparquet/insar_points.parquet")
     backend: Literal["auto", "pygmtsar_mintpy", "synthetic"] = "auto"
+    sensor: Literal["SENTINEL1_C", "NISAR_L"] = "SENTINEL1_C"
+    processing_mode: Literal["sbas", "ps", "hybrid_ps_sbas"] = "sbas"
+    apply_tdad: bool = False
     asf_username: str | None = None
     asf_password: str | None = None
+
+
+def _resolve_safe_subpath(base_dir: Path, relative_name: str) -> Path:
+    """Resolve a path inside base_dir and reject directory traversal segments."""
+    clean = str(relative_name).strip()
+    if not clean or clean in {".", ".."} or "/" in clean or "\\" in clean:
+        raise ValueError(f"Unsafe path segment: {relative_name!r}")
+    root = base_dir.resolve()
+    candidate = (root / clean).resolve()
+    if root not in candidate.parents:
+        raise ValueError(f"Path {relative_name!r} escapes directory {base_dir}")
+    return candidate
 
 
 def _call_first_available(obj: Any, method_names: list[str], *args: Any, **kwargs: Any) -> Any:
@@ -52,6 +72,95 @@ def _call_first_available(obj: Any, method_names: list[str], *args: Any, **kwarg
 
 class SBASProcessor:
     """Orchestrates Sentinel-1 / NISAR SBAS interferometric stacks and velocity inversion."""
+
+    @staticmethod
+    def check_runtime_readiness(
+        *,
+        asf_username: str = "",
+        asf_password: str = "",
+    ) -> dict[str, Any]:
+        """Inspect installed InSAR stack packages, SNAPHU binary, and ASF credentials."""
+        deps = {
+            "pygmtsar": importlib.util.find_spec("pygmtsar") is not None,
+            "mintpy": importlib.util.find_spec("mintpy") is not None,
+            "asf_search": importlib.util.find_spec("asf_search") is not None,
+            "odc_stac": importlib.util.find_spec("odc") is not None,
+            "isce3": importlib.util.find_spec("isce3") is not None,
+            "snaphu_bin": shutil.which("snaphu") is not None,
+        }
+        has_creds = bool(asf_username.strip() and asf_password.strip())
+        live_slc_ready = bool(
+            deps["pygmtsar"] and deps["mintpy"] and deps["asf_search"] and has_creds
+        )
+        return {
+            "live_slc_ready": live_slc_ready,
+            "asf_credentials_configured": has_creds,
+            "dependencies": deps,
+        }
+
+    @staticmethod
+    def build_sbas_interferogram_network(
+        acquisition_dates: list[str],
+        *,
+        max_temporal_days: int = 48,
+        max_neighbors_per_scene: int = 3,
+    ) -> list[dict[str, Any]]:
+        """Generate Small Baseline Subset (SBAS) interferogram pairs from acquisition dates."""
+        if len(acquisition_dates) < 2:
+            return []
+        ordered = sorted({d[:10] for d in acquisition_dates})
+        parsed = [date.fromisoformat(d) for d in ordered]
+        pairs: list[dict[str, Any]] = []
+        for i, d_ref in enumerate(parsed):
+            neighbors = 0
+            for j in range(i + 1, len(parsed)):
+                dt = (parsed[j] - d_ref).days
+                if 1 <= dt <= max_temporal_days:
+                    pairs.append(
+                        {
+                            "pair_id": f"{ordered[i]}_{ordered[j]}",
+                            "ref_idx": i,
+                            "sec_idx": j,
+                            "ref_date": ordered[i],
+                            "sec_date": ordered[j],
+                            "temporal_baseline_days": dt,
+                        }
+                    )
+                    neighbors += 1
+                    if neighbors >= max_neighbors_per_scene:
+                        break
+        return pairs
+
+    @staticmethod
+    def invert_interferogram_stack_svd(
+        acquisition_dates: list[str],
+        pairs: list[dict[str, Any]],
+        pair_displacements_mm: np.ndarray,
+    ) -> np.ndarray:
+        """Berardino et al. (2002) SVD inversion from pair displacements (P, N) to epochs (T, N)."""
+        ordered = sorted({d[:10] for d in acquisition_dates})
+        parsed = [date.fromisoformat(d) for d in ordered]
+        t_cnt = len(parsed)
+        if t_cnt < 2 or not pairs:
+            return np.zeros((t_cnt, pair_displacements_mm.shape[1]), dtype=float)
+
+        dt_years = np.asarray(
+            [(parsed[k + 1] - parsed[k]).days / 365.25 for k in range(t_cnt - 1)],
+            dtype=float,
+        )
+        design = np.zeros((len(pairs), t_cnt - 1), dtype=float)
+        for row_idx, pair in enumerate(pairs):
+            ref_i = int(pair["ref_idx"])
+            sec_i = int(pair["sec_idx"])
+            design[row_idx, ref_i:sec_i] = dt_years[ref_i:sec_i]
+
+        # Solve design @ v_intervals = pair_displacements_mm via minimum-norm pseudoinverse.
+        pinv = np.linalg.pinv(design)
+        interval_vel = pinv @ np.asarray(pair_displacements_mm, dtype=float)
+        cumulative = np.zeros((t_cnt, pair_displacements_mm.shape[1]), dtype=float)
+        for k in range(t_cnt - 1):
+            cumulative[k + 1] = cumulative[k] + interval_vel[k] * dt_years[k]
+        return cumulative
 
     @staticmethod
     def discover_slc_scenes(job: InSARJobConfig) -> list[dict[str, Any]]:
@@ -387,7 +496,13 @@ class SBASProcessor:
     ) -> dict[str, Any]:
         """Run SBAS velocity inversion, anomaly scoring, and write GeoParquet to SpatialLake."""
         validate_bbox(job.bbox)
-        target_work_dir = work_dir or (job.output_parquet.parent.parent / "raw" / job.aoi_name)
+        if ".." in job.output_parquet.parts:
+            raise ValueError(f"Unsafe output_parquet traversal: {job.output_parquet}")
+        safe_out = _resolve_safe_subpath(job.output_parquet.parent, job.output_parquet.name)
+        target_work_dir = work_dir or _resolve_safe_subpath(
+            job.output_parquet.parent.parent / "raw",
+            job.aoi_name,
+        )
 
         df: pd.DataFrame | None = None
         backend_used = "synthetic"
@@ -415,14 +530,32 @@ class SBASProcessor:
             df = self._generate_synthetic_sbas_stack(job)
             backend_used = "synthetic"
 
+        if job.processing_mode == "ps":
+            df["scatterer_type"] = "PS"
+        elif job.processing_mode == "hybrid_ps_sbas":
+            # Promote high-coherence point targets as PS and merge via deduplication helper.
+            high_coh = df[df["coherence"] >= max(job.coherence_threshold, 0.8)].copy()
+            dist_pts = df[df["coherence"] < max(job.coherence_threshold, 0.8)].copy()
+            df = merge_hybrid_ps_sbas(dist_pts, high_coh)
+        else:
+            df["scatterer_type"] = "SBAS"
+
+        df["sensor"] = job.sensor
+
+        tdad_reduction_pct: float | None = None
+        if job.apply_tdad:
+            df, tdad_summary = apply_tdad_to_insar_dataframe(df)
+            tdad_reduction_pct = tdad_summary.reduction_pct
+
         scored = score_insar_dataframe(
             df,
             alert_velocity_mm_yr=job.alert_velocity_mm_yr,
             min_coherence=job.coherence_threshold,
+            penalty=job.changepoint_penalty,
         )
 
-        lake = SpatialLake(job.output_parquet.parent)
-        output_path = lake.write_insar_points(scored, filename=job.output_parquet.name)
+        lake = SpatialLake(safe_out.parent)
+        output_path = lake.write_insar_points(scored, filename=safe_out.name)
 
         coherent = scored[scored["coherence"] >= job.coherence_threshold]
         critical_count = int((coherent["severity"] == "critical").sum())
@@ -432,6 +565,13 @@ class SBASProcessor:
             "status": "completed",
             "aoi_name": job.aoi_name,
             "orbit_direction": job.orbit_direction,
+            "sensor": job.sensor,
+            "processing_mode": job.processing_mode,
+            "tdad_applied": job.apply_tdad,
+            "tdad_reduction_pct": tdad_reduction_pct,
+            "nisar_isce3_ready": (
+                NISARProcessor.is_isce3_available() if job.sensor == "NISAR_L" else False
+            ),
             "backend": backend_used,
             "point_count": int(len(scored)),
             "coherent_point_count": int(len(coherent)),

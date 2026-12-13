@@ -230,4 +230,7 @@ ruff check src tests scripts
 # Run full unit & integration suite
 pytest -v
 ```
-"# SAR-INSAR-COPILOT" 
+
+## Documentation
+
+For full architecture details, scientific references, enterprise/defense use cases, and the production roadmap, see [docs/PROJECT_DOCUMENTATION.md](docs/PROJECT_DOCUMENTATION.md).

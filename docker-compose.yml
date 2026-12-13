@@ -9,6 +9,22 @@ services:
       timeout: 3s
       retries: 5
 
+  postgres:
+    image: postgres:16
+    ports:
+      - "5432:5432"
+    environment:
+      - POSTGRES_DB=sar_copilot
+      - POSTGRES_USER=sar_copilot
+      - POSTGRES_PASSWORD=sar_copilot_dev
+    volumes:
+      - postgres_data:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U sar_copilot -d sar_copilot"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+
   api:
     build: .
     ports:
@@ -20,6 +36,7 @@ services:
       - JOB_BACKEND=celery
       - CELERY_BROKER_URL=redis://redis:6379/0
       - CELERY_RESULT_BACKEND=redis://redis:6379/1
+      - POSTGRES_DSN=postgresql+psycopg://sar_copilot:sar_copilot_dev@postgres:5432/sar_copilot
     volumes:
       - ./data:/app/data
       - ./configs:/app/configs
@@ -27,6 +44,8 @@ services:
       - ./models_weights:/root/.cache/huggingface
     depends_on:
       redis:
+        condition: service_healthy
+      postgres:
         condition: service_healthy
       titiler:
         condition: service_started
@@ -45,6 +64,7 @@ services:
       - JOB_BACKEND=celery
       - CELERY_BROKER_URL=redis://redis:6379/0
       - CELERY_RESULT_BACKEND=redis://redis:6379/1
+      - POSTGRES_DSN=postgresql+psycopg://sar_copilot:sar_copilot_dev@postgres:5432/sar_copilot
     volumes:
       - ./data:/app/data
       - ./configs:/app/configs
@@ -53,13 +73,69 @@ services:
     depends_on:
       redis:
         condition: service_healthy
+      postgres:
+        condition: service_healthy
 
   titiler:
-    image: ghcr.io/developmentseed/titiler:latest
+    image: ghcr.io/developmentseed/titiler:2.4.0
     ports:
       - "8080:80"
     volumes:
       - ./data/cogs:/data/cogs:ro
+
+  worker-insar:
+    build:
+      context: .
+      dockerfile: Dockerfile.insar
+    profiles: ["insar", "full"]
+    env_file:
+      - .env.example
+    environment:
+      - JOB_BACKEND=celery
+      - CELERY_BROKER_URL=redis://redis:6379/0
+      - CELERY_RESULT_BACKEND=redis://redis:6379/1
+      - POSTGRES_DSN=postgresql+psycopg://sar_copilot:sar_copilot_dev@postgres:5432/sar_copilot
+    volumes:
+      - ./data:/app/data
+      - ./configs:/app/configs
+    depends_on:
+      redis:
+        condition: service_healthy
+      postgres:
+        condition: service_healthy
+
+  worker-beat:
+    build: .
+    profiles: ["full", "ha"]
+    command: ["celery", "-A", "sar_copilot.workers.celery_app:celery_app", "beat", "--loglevel=info"]
+    env_file:
+      - .env.example
+    environment:
+      - JOB_BACKEND=celery
+      - CELERY_BROKER_URL=redis://redis:6379/0
+      - CELERY_RESULT_BACKEND=redis://redis:6379/1
+      - POSTGRES_DSN=postgresql+psycopg://sar_copilot:sar_copilot_dev@postgres:5432/sar_copilot
+    volumes:
+      - ./data:/app/data
+      - ./configs:/app/configs
+    depends_on:
+      redis:
+        condition: service_healthy
+      postgres:
+        condition: service_healthy
+
+  nginx:
+    image: nginx:1.27-alpine
+    profiles: ["proxy", "full"]
+    ports:
+      - "80:80"
+      - "443:443"
+    volumes:
+      - ./deploy/nginx.conf:/etc/nginx/conf.d/default.conf:ro
+      - ./deploy/certs:/etc/nginx/certs:ro
+    depends_on:
+      - api
+      - titiler
 
   api-gpu:
     build:
@@ -128,5 +204,20 @@ services:
     volumes:
       - ollama_data:/root/.ollama
 
+  minio:
+    image: minio/minio:RELEASE.2025-02-07T23-21-09Z
+    profiles: ["storage", "ha", "full"]
+    command: ["server", "/data", "--console-address", ":9001"]
+    ports:
+      - "9000:9000"
+      - "9001:9001"
+    environment:
+      - MINIO_ROOT_USER=minioadmin
+      - MINIO_ROOT_PASSWORD=minioadmin
+    volumes:
+      - minio_data:/data
+
 volumes:
   ollama_data:
+  minio_data:
+  postgres_data:

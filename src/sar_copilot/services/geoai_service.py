@@ -10,6 +10,7 @@ from sar_copilot.pipelines.geoai.postprocess import vectorize_change_mask
 from sar_copilot.pipelines.geoai.terramind_runner import GeoAIInferenceRequest, TerraMindRunner
 from sar_copilot.schemas.geoai import (
     ChangeDetectionRequest,
+    CoherenceChangeRequest,
     GeoAIResultResponse,
     SARToOpticalRequest,
 )
@@ -73,6 +74,8 @@ class GeoAIService:
                     threshold=request.threshold,
                     device=self.settings.geoai_device,
                     backend=request.backend,
+                    use_prior_attention_head=request.use_prior_attention_head,
+                    ccd_window_size=request.ccd_window_size,
                     titiler_url=self.settings.titiler_url,
                     cog_dir=self.settings.cog_dir,
                 )
@@ -136,3 +139,19 @@ class GeoAIService:
             ) from exc
 
         return GeoAIResultResponse(**pred)
+
+    def run_coherence_change(self, request: CoherenceChangeRequest) -> GeoAIResultResponse:
+        """Execute dedicated SAR Coherence Change Detection (CCD)."""
+        return self.run_change_detection(
+            ChangeDetectionRequest(
+                task="coherence_change",
+                sar_before_path=request.sar_before_path,
+                sar_after_path=request.sar_after_path,
+                threshold=request.threshold,
+                min_area_m2=request.min_area_m2,
+                output_filename=request.output_filename,
+                vector_filename=request.vector_filename,
+                backend=request.backend,
+                ccd_window_size=request.window_size,
+            )
+        )

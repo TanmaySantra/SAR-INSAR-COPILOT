@@ -1,0 +1,935 @@
+<!DOCTYPE html><html lang="en" class="dark"><head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>All-Weather SAR + InSAR Copilot — Command Center</title>
+  <script src="https://cdn.tailwindcss.com?plugins=forms,container-queries"></script>
+  <script id="tailwind-config">/** @type {import('tailwindcss').Config} */
+globalThis.tailwind = globalThis.tailwind || {};
+globalThis.tailwind.config = {
+  darkMode: 'class',
+  theme: {
+    extend: {
+      colors: {
+        'surface': '#090D16',
+        'on-surface': '#F3F4F6',
+        'surface-container-low': '#0D1320',
+        'surface-container': '#111827',
+        'surface-container-high': '#182235',
+        'surface-hud': '#111827',
+        'on-surface-variant': '#9CA3AF',
+        'on-surface-muted': '#6B7280',
+        'outline': '#374151',
+        'outline-variant': '#1F2937',
+        'primary': '#38BDF8',
+        'on-primary': '#001E2C',
+        'primary-container': '#00354A',
+        'on-primary-container': '#C4E7FF',
+        'success': '#10B981',
+        'on-success': '#002113',
+        'success-container': '#003824',
+        'on-success-container': '#6FFBBE',
+        'warning': '#F59E0B',
+        'on-warning': '#2A1700',
+        'warning-container': '#472A00',
+        'on-warning-container': '#FFDDB8',
+        'error': '#EF4444',
+        'on-error': '#000000',
+        'error-container': '#410004',
+        'on-error-container': '#FFDAD7',
+        'radar-cyan': '#38BDF8',
+        'emerald': '#10B981',
+        'amber': '#F59E0B',
+        'crimson': '#EF4444',
+      },
+      borderRadius: {
+        'sm': '4px',
+        'DEFAULT': '8px',
+        'md': '12px',
+        'lg': '16px',
+        'full': '9999px',
+      },
+      spacing: {
+        'gutter-2xs': '2px',
+        'gutter-xs': '4px',
+        'gutter-sm': '8px',
+        'gutter-md': '12px',
+        'gutter-lg': '16px',
+        'gutter-xl': '24px',
+        'panel-pad': '16px',
+        'hud-pad': '12px',
+        'topbar-h': '48px',
+      },
+      fontFamily: {
+        'headline': ['"Inter"', 'sans-serif'],
+        'title': ['"Inter"', 'sans-serif'],
+        'body': ['"Inter"', 'sans-serif'],
+        'label': ['"Inter"', 'sans-serif'],
+        'mono': ['"JetBrains Mono"', 'monospace'],
+      },
+      fontSize: {
+        'headline-lg': ['20px', { lineHeight: '28px', letterSpacing: '-0.2px', fontWeight: '600' }],
+        'headline-md': ['16px', { lineHeight: '24px', letterSpacing: '-0.15px', fontWeight: '600' }],
+        'headline-sm': ['14px', { lineHeight: '20px', letterSpacing: '-0.1px', fontWeight: '600' }],
+        'title-md': ['13px', { lineHeight: '18px', letterSpacing: '0px', fontWeight: '600' }],
+        'body-md': ['13px', { lineHeight: '20px', letterSpacing: '0px', fontWeight: '400' }],
+        'body-sm': ['12px', { lineHeight: '18px', letterSpacing: '0px', fontWeight: '400' }],
+        'label-lg': ['12px', { lineHeight: '16px', letterSpacing: '0.1px', fontWeight: '500' }],
+        'label-md': ['11px', { lineHeight: '16px', letterSpacing: '0.2px', fontWeight: '500' }],
+        'label-sm': ['10px', { lineHeight: '14px', letterSpacing: '0.5px', fontWeight: '600' }],
+        'mono-md': ['12px', { lineHeight: '18px', letterSpacing: '0px', fontWeight: '500' }],
+        'mono-sm': ['11px', { lineHeight: '16px', letterSpacing: '0px', fontWeight: '500' }],
+        'mono-xs': ['10px', { lineHeight: '14px', letterSpacing: '0.1px', fontWeight: '500' }],
+      },
+      transitionDuration: {
+        'state-change': '100ms',
+        'drawer-enter': '220ms',
+        'drawer-exit': '150ms',
+      },
+      transitionDelay: {
+        'state-change': '0ms',
+        'drawer-enter': '0ms',
+        'drawer-exit': '0ms',
+      },
+      transitionTimingFunction: {
+        'state-change': 'ease-out',
+        'drawer-enter': 'cubic-bezier(0.2, 0, 0, 1)',
+        'drawer-exit': 'cubic-bezier(0.3, 0, 1, 1)',
+      },
+    },
+  },
+};
+if (typeof module !== 'undefined') module.exports = globalThis.tailwind.config;
+</script>
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&amp;family=JetBrains+Mono:wght@400;500;600&amp;display=swap" rel="stylesheet">
+  <link href="https://fonts.googleapis.com/css2?family=Material+Symbols+Outlined:wght,FILL@100..700,0..1&amp;display=block" rel="stylesheet">
+  <style>
+    .material-symbols-outlined, .material-symbols-rounded, .material-symbols-sharp, .material-icons {
+      display: inline-block;
+      width: 1em;
+      height: 1em;
+      line-height: 1 !important;
+      box-sizing: content-box;
+      overflow: hidden;
+      white-space: nowrap;
+      direction: ltr;
+      vertical-align: middle;
+    }
+    [hidden] { display: none !important; }
+    .tabular-nums { font-variant-numeric: tabular-nums; }
+    /* Custom subtle scrollbars for dark telemetry panels */
+    ::-webkit-scrollbar { width: 5px; height: 5px; }
+    ::-webkit-scrollbar-track { background: #090D16; }
+    ::-webkit-scrollbar-thumb { background: #1F2937; border-radius: 9999px; }
+    ::-webkit-scrollbar-thumb:hover { background: #374151; }
+  </style>
+</head>
+<body class="bg-surface text-on-surface font-body antialiased selection:bg-primary/30 selection:text-on-surface">
+
+  <div class="min-h-[1024px] flex flex-col bg-surface" data-stitch-vh="min-h-[1024px]===min-h-screen">
+
+    <!-- 1. TOP SLIM STATUS BAR (48px) -->
+    <header class="h-topbar-h shrink-0 bg-surface-container border-b border-outline-variant px-gutter-md flex items-center justify-between gap-gutter-sm z-30">
+      <!-- Left: Logo, Title & Stack Badge -->
+      <div class="flex items-center gap-gutter-sm shrink-0">
+        <div class="w-7 h-7 rounded-sm bg-primary-container border border-primary/40 flex items-center justify-center text-primary">
+          <span class="material-symbols-outlined" style="font-size: 17px;" aria-hidden="true">radar</span>
+        </div>
+        <div class="flex items-center gap-gutter-sm">
+          <h1 class="font-headline text-headline-sm text-on-surface tracking-tight whitespace-nowrap">All-Weather SAR + InSAR Copilot</h1>
+          <span class="hidden 2xl:inline-flex items-center px-gutter-sm py-gutter-2xs rounded-sm bg-surface-container-high border border-outline-variant font-mono text-mono-xs text-on-surface-variant whitespace-nowrap">
+            STAC · COG · GeoParquet · MCP
+          </span>
+        </div>
+      </div>
+
+      <!-- Center: Active AOI & Dataset Pills -->
+      <div class="flex items-center gap-gutter-xs shrink-0">
+        <div class="hidden 2xl:flex items-center gap-gutter-xs px-gutter-sm py-gutter-xs rounded-sm bg-surface-container-low border border-outline-variant">
+          <span class="material-symbols-outlined text-primary" style="font-size: 14px;" aria-hidden="true">crop_free</span>
+          <span class="font-mono text-mono-xs text-on-surface tabular-nums whitespace-nowrap">AOI: 78.4700, 30.3700 -&gt; 78.4900, 30.3900</span>
+        </div>
+        <button type="button" id="dataset-pill-btn" class="flex items-center gap-gutter-xs px-gutter-sm py-gutter-xs rounded-sm bg-surface-container-low border border-outline-variant hover:border-primary transition-colors duration-state-change">
+          <span class="w-1.5 h-1.5 rounded-full bg-emerald" aria-hidden="true"></span>
+          <span class="font-mono text-mono-xs text-on-surface tabular-nums whitespace-nowrap" id="active-dataset-label">demo_insar.parquet · 1,240 PS points</span>
+          <span class="material-symbols-outlined text-on-surface-variant" style="font-size: 14px;" aria-hidden="true">expand_more</span>
+        </button>
+      </div>
+
+      <!-- Right: Basemap Toggle, Readiness Pills, Role, Export -->
+      <div class="flex items-center gap-gutter-xs shrink-0">
+        <!-- Basemap Segmented Toggle -->
+        <div class="hidden lg:flex items-center p-gutter-2xs rounded-sm bg-surface-container-low border border-outline-variant" role="group" aria-label="Basemap mode">
+          <button type="button" data-basemap="airgapped" class="basemap-btn px-gutter-sm py-gutter-2xs rounded-sm font-label text-label-sm text-on-surface-variant hover:text-on-surface transition-colors duration-state-change whitespace-nowrap">
+            Air-Gapped
+          </button>
+          <button type="button" data-basemap="cartodark" class="basemap-btn px-gutter-sm py-gutter-2xs rounded-sm font-label text-label-sm bg-surface-container-high text-primary border border-primary/30 transition-colors duration-state-change whitespace-nowrap">
+            CARTO Dark
+          </button>
+        </div>
+
+        <!-- System Readiness Pills -->
+        <div class="flex items-center gap-gutter-xs">
+          <span data-component-id="badge-success" data-component-type="badge" data-component-variant="success" role="status" class="inline-flex items-center gap-gutter-xs px-gutter-sm py-gutter-2xs rounded-sm bg-success-container text-on-success-container border border-success/40 font-label">
+            <span class="w-1.5 h-1.5 rounded-full bg-success" aria-hidden="true"></span>
+            <span data-design-text-token="label-sm" class="text-label-sm whitespace-nowrap">API Healthy</span>
+          </span>
+          <span class="hidden 2xl:inline-flex items-center gap-gutter-xs px-gutter-sm py-gutter-2xs rounded-sm bg-success-container text-on-success-container border border-success/40 font-label text-label-sm whitespace-nowrap">
+            <span class="w-1.5 h-1.5 rounded-full bg-success" aria-hidden="true"></span>
+            Worker Ready
+          </span>
+          <span class="hidden xl:inline-flex items-center gap-gutter-xs px-gutter-sm py-gutter-2xs rounded-sm bg-primary-container text-on-primary-container border border-primary/40 font-label text-label-sm whitespace-nowrap">
+            <span class="w-1.5 h-1.5 rounded-full bg-primary" aria-hidden="true"></span>
+            CUDA GeoAI
+          </span>
+        </div>
+
+        <!-- Tenant / Role Badge -->
+        <span class="hidden 2xl:inline-flex items-center gap-gutter-xs px-gutter-sm py-gutter-2xs rounded-sm bg-surface-container-low border border-outline-variant font-label text-label-sm text-on-surface-variant whitespace-nowrap">
+          <span class="material-symbols-outlined text-on-surface-variant" style="font-size: 13px;" aria-hidden="true">shield_person</span>
+          DamOps · Lead
+        </span>
+
+        <!-- Primary Action: Export PDF Briefing -->
+        <button data-component-id="button-primary" data-component-type="button" data-component-variant="primary" type="button" id="export-pdf-btn" class="inline-flex items-center justify-center gap-gutter-xs px-gutter-md py-gutter-xs rounded-sm bg-primary text-on-primary font-label text-label-md hover:opacity-90 focus-visible:outline focus-visible:outline-2 focus-visible:outline-primary transition-opacity duration-state-change whitespace-nowrap">
+          <span class="material-symbols-outlined" style="font-size: 15px;" aria-hidden="true">picture_as_pdf</span>
+          <span data-design-text-token="label-md">Export PDF Briefing</span>
+        </button>
+      </div>
+    </header>
+
+    <!-- MAIN 3-REGION SPLIT WORKSPACE -->
+    <div class="flex-1 flex min-h-0 relative overflow-hidden">
+
+      <!-- 2. PRIMARY GEOSPATIAL MAP CANVAS (~70% width) -->
+      <main class="flex-1 relative bg-surface overflow-hidden min-w-0">
+
+        <!-- Full-Bleed Interactive Dark MapLibre / deck.gl Tactical Vector Map -->
+        <div id="map-canvas" class="absolute inset-0 bg-surface select-none">
+          <svg id="geospatial-svg" viewBox="0 0 1000 780" preserveAspectRatio="xMidYMid slice" class="w-full h-full block">
+            <defs>
+              <!-- Subtle coordinate grid pattern -->
+              <pattern id="latlon-grid" width="100" height="100" patternUnits="userSpaceOnUse">
+                <path d="M 100 0 L 0 0 0 100" fill="none" stroke="#1F2937" stroke-width="0.6" stroke-opacity="0.55"></path>
+              </pattern>
+              <!-- COG Flood/Change Raster Hatch -->
+              <pattern id="cog-raster-pattern" width="12" height="12" patternUnits="userSpaceOnUse">
+                <rect width="12" height="12" fill="#38BDF8" fill-opacity="0.16"></rect>
+                <rect x="0" y="0" width="6" height="6" fill="#38BDF8" fill-opacity="0.22"></rect>
+                <rect x="6" y="6" width="6" height="6" fill="#0EA5E9" fill-opacity="0.12"></rect>
+              </pattern>
+              <!-- Radial glow for selected critical PS-0412 -->
+              <radialGradient id="critical-halo" cx="50%" cy="50%" r="50%">
+                <stop offset="0%" stop-color="#EF4444" stop-opacity="0.55"></stop>
+                <stop offset="60%" stop-color="#EF4444" stop-opacity="0.18"></stop>
+                <stop offset="100%" stop-color="#EF4444" stop-opacity="0"></stop>
+              </radialGradient>
+            </defs>
+
+            <!-- Base Dark Terrain -->
+            <rect width="1000" height="780" fill="#090D16"></rect>
+            <rect width="1000" height="780" fill="url(#latlon-grid)"></rect>
+
+            <!-- Topographic Elevation Contours (Himalayan / Tehri Valley style) -->
+            <g stroke="#182235" stroke-width="1.1" fill="none" opacity="0.85">
+              <path d="M -20 120 Q 160 80 310 150 T 620 110 T 980 170"></path>
+              <path d="M -20 175 Q 180 130 330 205 T 640 165 T 1010 220"></path>
+              <path d="M -20 235 Q 200 190 350 260 T 660 225 T 1020 275"></path>
+              <path d="M 60 540 Q 260 470 430 530 T 790 480 T 1020 530"></path>
+              <path d="M 30 610 Q 240 540 410 600 T 770 550 T 1020 600"></path>
+              <path d="M 10 680 Q 220 610 390 670 T 750 620 T 1020 670"></path>
+              <!-- Ridge lines -->
+              <path d="M 140 0 Q 210 180 280 310" stroke-dasharray="4 6"></path>
+              <path d="M 740 0 Q 690 160 650 280" stroke-dasharray="4 6"></path>
+            </g>
+
+            <!-- Reservoir & Downstream River Channel -->
+            <g>
+              <!-- Upper Reservoir Body -->
+              <path d="M 180 0 L 420 0 Q 450 110 475 210 Q 495 270 515 295 L 355 315 Q 315 230 265 130 Z" fill="#0D1829" stroke="#1F2937" stroke-width="1.2"></path>
+              <!-- Downstream River Channel -->
+              <path d="M 485 330 Q 525 385 555 445 T 635 595 T 730 780 L 665 780 Q 585 620 515 470 T 435 340 Z" fill="#0D1829" stroke="#1F2937" stroke-width="1"></path>
+            </g>
+
+            <!-- TiTiler COG Flood / Change Raster Overlay (toggleable) -->
+            <g id="layer-cog" opacity="0.85">
+              <path d="M 470 338 L 620 338 L 675 495 L 545 510 L 465 390 Z" fill="url(#cog-raster-pattern)" stroke="#38BDF8" stroke-width="1" stroke-dasharray="3 3"></path>
+              <text x="545" y="425" fill="#38BDF8" font-family="JetBrains Mono, monospace" font-size="10" opacity="0.9">COG: CCD FLOOD MASK</text>
+            </g>
+
+            <!-- Infrastructure Asset Polygon Overlays: Dam A Perimeter -->
+            <g id="layer-assets" opacity="0.95">
+              <!-- Dam A Embankment Structure -->
+              <polygon points="340,295 535,280 555,342 360,358" fill="#38BDF8" fill-opacity="0.14" stroke="#38BDF8" stroke-width="2"></polygon>
+              <!-- Spillway Wing -->
+              <polygon points="535,280 618,296 610,336 555,342" fill="#38BDF8" fill-opacity="0.08" stroke="#38BDF8" stroke-width="1.2" stroke-dasharray="4 3"></polygon>
+              <rect x="342" y="258" width="128" height="20" rx="3" fill="#111827" fill-opacity="0.9" stroke="#38BDF8" stroke-width="1"></rect>
+              <text x="350" y="272" fill="#C4E7FF" font-family="Inter, sans-serif" font-size="10" font-weight="600">Dam A Perimeter</text>
+            </g>
+
+            <!-- Active Rectangular AOI Bounding Box -->
+            <g id="layer-aoi">
+              <rect x="255" y="165" width="450" height="365" fill="none" stroke="#38BDF8" stroke-width="1.5" stroke-dasharray="6 4" opacity="0.85"></rect>
+              <rect x="255" y="147" width="198" height="18" rx="2" fill="#00354A" stroke="#38BDF8" stroke-width="0.8"></rect>
+              <text x="262" y="159" fill="#C4E7FF" font-family="JetBrains Mono, monospace" font-size="9.5">AOI: 78.4700, 30.3700 -&gt; 78.4900, 30.3900</text>
+            </g>
+
+            <!-- Cross-Section Transect Polyline (T-01: A -> A') -->
+            <g id="layer-transect">
+              <polyline points="325,335 445,316 585,305" fill="none" stroke="#F59E0B" stroke-width="2" stroke-dasharray="5 3"></polyline>
+              <circle cx="325" cy="335" r="4" fill="#F59E0B" stroke="#090D16" stroke-width="1.5"></circle>
+              <circle cx="585" cy="305" r="4" fill="#F59E0B" stroke="#090D16" stroke-width="1.5"></circle>
+              <rect x="302" y="343" width="22" height="16" rx="2" fill="#111827" stroke="#F59E0B" stroke-width="0.8"></rect>
+              <text x="309" y="354" fill="#FFDDB8" font-family="JetBrains Mono, monospace" font-size="9.5">A</text>
+              <rect x="590" y="294" width="24" height="16" rx="2" fill="#111827" stroke="#F59E0B" stroke-width="0.8"></rect>
+              <text x="596" y="305" fill="#FFDDB8" font-family="JetBrains Mono, monospace" font-size="9.5">A&#39;</text>
+            </g>
+
+            <!-- Color-Coded InSAR Persistent Scatterer (PS) Point Clusters -->
+            <g id="layer-ps-points" opacity="1">
+              <!-- Stable Emerald Cluster (Upstream & Abutments) -->
+              <g fill="#10B981" stroke="#090D16" stroke-width="1">
+                <circle cx="290" cy="240" r="4"></circle>
+                <circle cx="305" cy="252" r="3.5"></circle>
+                <circle cx="318" cy="235" r="4"></circle>
+                <circle cx="282" cy="265" r="3.5"></circle>
+                <circle cx="348" cy="312" r="4" class="ps-point cursor-pointer" data-id="PS-0108" data-vel="-1.2" data-acc="-0.3" data-coh="0.92" data-sev="STABLE"></circle>
+                <circle cx="362" cy="328" r="4"></circle>
+                <circle cx="378" cy="306" r="3.5"></circle>
+                <circle cx="390" cy="338" r="4"></circle>
+                <circle cx="520" cy="296" r="4"></circle>
+                <circle cx="540" cy="310" r="3.5"></circle>
+                <circle cx="565" cy="304" r="4"></circle>
+                <circle cx="580" cy="322" r="4"></circle>
+                <circle cx="605" cy="315" r="3.5"></circle>
+                <circle cx="635" cy="245" r="4"></circle>
+                <circle cx="652" cy="260" r="3.5"></circle>
+                <circle cx="668" cy="238" r="4"></circle>
+                <circle cx="310" cy="410" r="3.5"></circle>
+                <circle cx="328" cy="428" r="4"></circle>
+                <circle cx="342" cy="402" r="3.5"></circle>
+              </g>
+
+              <!-- Medium Acceleration Amber Warning Cluster -->
+              <g fill="#F59E0B" stroke="#090D16" stroke-width="1">
+                <circle cx="408" cy="314" r="4.5" class="ps-point cursor-pointer" data-id="PS-0389" data-vel="-7.8" data-acc="-2.4" data-coh="0.87" data-sev="WARNING"></circle>
+                <circle cx="422" cy="326" r="4.5"></circle>
+                <circle cx="486" cy="318" r="4.5"></circle>
+                <circle cx="498" cy="304" r="4"></circle>
+                <circle cx="465" cy="336" r="4"></circle>
+                <circle cx="510" cy="328" r="4"></circle>
+                <circle cx="560" cy="368" r="4"></circle>
+              </g>
+
+              <!-- Critical Subsidence Crimson Cluster (<= -10 mm/yr) on Dam A Crest -->
+              <g fill="#EF4444" stroke="#090D16" stroke-width="1">
+                <circle cx="438" cy="308" r="5" class="ps-point cursor-pointer" data-id="PS-0409" data-vel="-14.6" data-acc="-4.8" data-coh="0.81" data-sev="CRITICAL"></circle>
+                <circle cx="468" cy="304" r="5" class="ps-point cursor-pointer" data-id="PS-0415" data-vel="-15.9" data-acc="-5.1" data-coh="0.83" data-sev="CRITICAL"></circle>
+                <circle cx="458" cy="322" r="4.5"></circle>
+              </g>
+
+              <!-- Selected Critical Point PS-0412 with Target Reticle -->
+              <g id="selected-ps-reticle" class="cursor-pointer ps-point" data-id="PS-0412" data-vel="-18.4" data-acc="-6.2" data-coh="0.84" data-sev="CRITICAL">
+                <circle cx="452" cy="312" r="24" fill="url(#critical-halo)"></circle>
+                <circle cx="452" cy="312" r="14" fill="none" stroke="#38BDF8" stroke-width="1.5" stroke-dasharray="3 2"></circle>
+                <circle cx="452" cy="312" r="6" fill="#EF4444" stroke="#F3F4F6" stroke-width="1.8"></circle>
+                <!-- Callout Tag -->
+                <rect x="468" y="264" width="124" height="20" rx="3" fill="#111827" fill-opacity="0.95" stroke="#EF4444" stroke-width="1"></rect>
+                <text x="474" y="278" fill="#F3F4F6" font-family="JetBrains Mono, monospace" font-size="9.5" font-weight="600">PS-0412 · -18.4 mm/yr</text>
+              </g>
+            </g>
+
+            <!-- Graticule Labels -->
+            <g fill="#6B7280" font-family="JetBrains Mono, monospace" font-size="9.5">
+              <text x="195" y="18">78.4700°E</text>
+              <text x="495" y="18">78.4800°E</text>
+              <text x="795" y="18">78.4900°E</text>
+              <text x="12" y="200">30.3900°N</text>
+              <text x="12" y="400">30.3800°N</text>
+              <text x="12" y="600">30.3700°N</text>
+            </g>
+          </svg>
+        </div>
+
+        <!-- TOP-LEFT MAP HUD ACTION BAR -->
+        <div class="absolute top-gutter-md left-gutter-md right-gutter-md flex flex-wrap items-center gap-gutter-sm z-20 pointer-events-none">
+          <!-- Group 1: Data & Discovery -->
+          <div class="pointer-events-auto inline-flex items-center gap-gutter-xs p-gutter-xs rounded bg-surface-container/90 backdrop-blur-md border border-outline-variant shadow-lg">
+            <span class="px-gutter-xs font-label text-label-sm text-on-surface uppercase">Data</span>
+            <button type="button" class="hud-btn inline-flex items-center gap-gutter-xs px-gutter-sm py-gutter-xs rounded-sm bg-surface-container-high/80 hover:bg-surface-container-high border border-outline-variant hover:border-primary text-on-surface font-label text-label-md transition-colors duration-state-change">
+              <span class="material-symbols-outlined text-primary" style="font-size: 14px;" aria-hidden="true">database</span>
+              <span>Load Demo Lake</span>
+            </button>
+            <button data-component-id="button-with-icon" data-component-type="button" data-component-variant="with-icon" type="button" class="hud-btn inline-flex items-center gap-gutter-xs px-gutter-sm py-gutter-xs rounded-sm bg-surface-container-high/80 hover:bg-surface-container-high border border-outline-variant hover:border-primary text-on-surface font-label text-label-md transition-colors duration-state-change">
+              <span class="material-symbols-outlined text-primary" style="font-size: 14px;" aria-hidden="true">satellite_alt</span>
+              <span data-design-text-token="label-md">Search STAC</span>
+            </button>
+            <button type="button" class="hud-btn inline-flex items-center gap-gutter-xs px-gutter-sm py-gutter-xs rounded-sm bg-surface-container-high/80 hover:bg-surface-container-high border border-outline-variant hover:border-primary text-on-surface font-label text-label-md transition-colors duration-state-change">
+              <span class="material-symbols-outlined text-primary" style="font-size: 14px;" aria-hidden="true">upload_file</span>
+              <span>Upload Assets (GeoJSON/ZIP)</span>
+            </button>
+          </div>
+
+          <!-- Group 2: Physics & GeoAI -->
+          <div class="pointer-events-auto inline-flex items-center gap-gutter-xs p-gutter-xs rounded bg-surface-container/90 backdrop-blur-md border border-outline-variant shadow-lg">
+            <span class="px-gutter-xs font-label text-label-sm text-on-surface uppercase">Physics</span>
+            <button type="button" class="hud-btn inline-flex items-center gap-gutter-xs px-gutter-sm py-gutter-xs rounded-sm bg-surface-container-high/80 hover:bg-surface-container-high border border-outline-variant hover:border-primary text-on-surface font-label text-label-md transition-colors duration-state-change">
+              <span class="material-symbols-outlined text-primary" style="font-size: 14px;" aria-hidden="true">polyline</span>
+              <span>Draw AOI</span>
+            </button>
+            <button type="button" class="hud-btn inline-flex items-center gap-gutter-xs px-gutter-sm py-gutter-xs rounded-sm bg-primary-container border border-primary/50 text-on-primary-container font-label text-label-md transition-colors duration-state-change">
+              <span class="material-symbols-outlined text-primary" style="font-size: 14px;" aria-hidden="true">play_arrow</span>
+              <span>Run SBAS + TDAD</span>
+            </button>
+            <button type="button" class="hud-btn inline-flex items-center gap-gutter-xs px-gutter-sm py-gutter-xs rounded-sm bg-surface-container-high/80 hover:bg-surface-container-high border border-outline-variant hover:border-primary text-on-surface font-label text-label-md transition-colors duration-state-change">
+              <span class="material-symbols-outlined text-primary" style="font-size: 14px;" aria-hidden="true">waves</span>
+              <span>SAR Coherence / CCD</span>
+            </button>
+            <button type="button" class="hud-btn inline-flex items-center gap-gutter-xs px-gutter-sm py-gutter-xs rounded-sm bg-surface-container-high/80 hover:bg-surface-container-high border border-outline-variant hover:border-primary text-on-surface font-label text-label-md transition-colors duration-state-change">
+              <span class="material-symbols-outlined text-amber" style="font-size: 14px;" aria-hidden="true">visibility</span>
+              <span>Watch AOI</span>
+            </button>
+          </div>
+
+          <!-- Group 3: Analysis & Workstation -->
+          <div class="pointer-events-auto inline-flex items-center gap-gutter-xs p-gutter-xs rounded bg-surface-container/90 backdrop-blur-md border border-outline-variant shadow-lg">
+            <button type="button" id="hud-transect-btn" class="hud-btn inline-flex items-center gap-gutter-xs px-gutter-sm py-gutter-xs rounded-sm bg-surface-container-high/80 hover:bg-surface-container-high border border-outline-variant hover:border-primary text-on-surface font-label text-label-md transition-colors duration-state-change">
+              <span class="material-symbols-outlined text-amber" style="font-size: 14px;" aria-hidden="true">show_chart</span>
+              <span>Draw Transect</span>
+            </button>
+            <button type="button" id="workstation-toggle-btn" class="inline-flex items-center gap-gutter-xs px-gutter-sm py-gutter-xs rounded-sm bg-surface-container-high hover:border-primary border border-outline text-on-surface font-label text-label-md transition-colors duration-state-change">
+              <span class="material-symbols-outlined text-primary" style="font-size: 14px;" aria-hidden="true">tune</span>
+              <span>Workstation</span>
+            </button>
+          </div>
+        </div>
+
+        <!-- BOTTOM MAP HUD ROW: Legend Card (left) + Context-Aware Telemetry Drawer (right) -->
+        <div class="absolute bottom-gutter-md left-gutter-md right-gutter-md flex items-end justify-between gap-gutter-md z-20 pointer-events-none">
+
+          <!-- BOTTOM-LEFT COMPACT LEGEND & LAYER SWITCHER CARD -->
+          <article data-component-id="card-elevated" data-component-type="card" data-component-variant="elevated" class="pointer-events-auto w-64 shrink-0 rounded-md bg-surface-container/90 backdrop-blur-md border border-outline-variant p-hud-pad flex flex-col gap-gutter-sm shadow-xl">
+            <header class="flex items-center justify-between">
+              <h3 class="font-headline text-title-md text-on-surface" data-design-text-token="title-md">PS Velocity &amp; Layers</h3>
+              <span class="font-mono text-mono-xs text-on-surface-variant" data-design-text-token="mono-xs">EPSG:4326</span>
+            </header>
+
+            <!-- Velocity Color Bar -->
+            <div class="flex flex-col gap-gutter-xs">
+              <div class="h-2 w-full rounded-sm bg-gradient-to-r from-crimson via-amber via-emerald to-primary"></div>
+              <div class="flex items-center justify-between font-mono text-mono-xs text-on-surface-variant tabular-nums">
+                <span class="text-crimson">-25 mm/yr</span>
+                <span class="text-emerald">0</span>
+                <span class="text-primary">+10 mm/yr</span>
+              </div>
+            </div>
+
+            <!-- Layer Checkboxes & Opacity -->
+            <div class="flex flex-col gap-gutter-xs pt-gutter-xs border-t border-outline-variant">
+              <label class="flex items-center justify-between gap-gutter-sm cursor-pointer">
+                <span class="flex items-center gap-gutter-xs font-body text-body-sm text-on-surface">
+                  <input type="checkbox" id="toggle-ps" checked class="w-3.5 h-3.5 rounded-sm bg-surface-container-low border-outline text-primary focus:ring-0">
+                  <span>PS Points</span>
+                </span>
+                <span class="font-mono text-mono-xs text-on-surface-variant tabular-nums">1,240</span>
+              </label>
+              <label class="flex items-center justify-between gap-gutter-sm cursor-pointer">
+                <span class="flex items-center gap-gutter-xs font-body text-body-sm text-on-surface">
+                  <input type="checkbox" id="toggle-assets" checked class="w-3.5 h-3.5 rounded-sm bg-surface-container-low border-outline text-primary focus:ring-0">
+                  <span>Asset Polygons</span>
+                </span>
+                <span class="font-mono text-mono-xs text-primary">Dam A</span>
+              </label>
+              <label class="flex items-center justify-between gap-gutter-sm cursor-pointer">
+                <span class="flex items-center gap-gutter-xs font-body text-body-sm text-on-surface">
+                  <input type="checkbox" id="toggle-cog" checked class="w-3.5 h-3.5 rounded-sm bg-surface-container-low border-outline text-primary focus:ring-0">
+                  <span>TiTiler COG Overlay</span>
+                </span>
+                <span class="font-mono text-mono-xs text-emerald">Valid</span>
+              </label>
+              <div class="flex items-center gap-gutter-sm pt-gutter-2xs">
+                <span class="font-label text-label-sm text-on-surface-variant">Opacity</span>
+                <input type="range" id="cog-opacity-slider" min="10" max="100" value="85" class="w-full h-1 bg-surface-container-high rounded-full accent-primary cursor-pointer">
+                <span id="cog-opacity-val" class="font-mono text-mono-xs text-on-surface tabular-nums w-8 text-right">85%</span>
+              </div>
+            </div>
+          </article>
+
+          <!-- CONTEXT-AWARE BOTTOM TELEMETRY DRAWERS (Drawer A + Drawer B Tabbed) -->
+          <section class="pointer-events-auto flex-1 max-w-2xl rounded-md bg-surface-container/95 backdrop-blur-md border border-outline-variant p-hud-pad flex flex-col gap-gutter-sm shadow-2xl">
+            <!-- Drawer Tabs & Selected Point Header -->
+            <div class="flex flex-wrap items-center justify-between gap-gutter-sm border-b border-outline-variant pb-gutter-xs">
+              <div class="flex items-center gap-gutter-xs">
+                <button type="button" id="tab-timeseries" class="drawer-tab px-gutter-sm py-gutter-2xs rounded-sm bg-surface-container-high border border-primary/40 text-on-surface font-label text-label-md">
+                  Point Time-Series &amp; Forecast
+                </button>
+                <button type="button" id="tab-transect" class="drawer-tab px-gutter-sm py-gutter-2xs rounded-sm text-on-surface-variant hover:text-on-surface font-label text-label-md">
+                  Spatial Transect Profile (T-01)
+                </button>
+              </div>
+
+              <!-- Point Metrics Summary -->
+              <div id="ps-header-metrics" class="flex items-center gap-gutter-sm">
+                <span class="font-mono text-mono-sm text-on-surface font-semibold" id="ps-id-label">PS-0412</span>
+                <span data-component-id="badge-error" data-component-type="badge" data-component-variant="error" role="status" id="ps-sev-badge" class="inline-flex items-center px-gutter-sm py-gutter-2xs rounded-sm bg-error-container text-on-error-container border border-error/40 font-label uppercase">
+                  <span data-design-text-token="label-sm" class="text-label-sm">CRITICAL</span>
+                </span>
+                <span class="font-mono text-mono-xs text-crimson tabular-nums" id="ps-vel-label">-18.4 mm/yr</span>
+                <span class="font-mono text-mono-xs text-amber tabular-nums" id="ps-acc-label">-6.2 mm/yr²</span>
+                <span class="font-mono text-mono-xs text-emerald tabular-nums" id="ps-coh-label">γ 0.84</span>
+              </div>
+            </div>
+
+            <!-- DRAWER A: Point Time-Series & Failure Forecast -->
+            <div id="panel-timeseries" class="flex flex-col gap-gutter-xs">
+              <div class="w-full h-36 bg-surface-container-low rounded-sm border border-outline-variant p-gutter-xs relative">
+                <svg viewBox="0 0 600 120" class="w-full h-full overflow-visible">
+                  <!-- Horizontal zero & threshold gridlines -->
+                  <line x1="36" y1="22" x2="585" y2="22" stroke="#1F2937" stroke-width="1"></line>
+                  <line x1="36" y1="55" x2="585" y2="55" stroke="#1F2937" stroke-width="1" stroke-dasharray="2 3"></line>
+                  <line x1="36" y1="90" x2="585" y2="90" stroke="#1F2937" stroke-width="1" stroke-dasharray="2 3"></line>
+
+                  <!-- Y-axis labels -->
+                  <text x="4" y="25" fill="#6B7280" font-family="JetBrains Mono, monospace" font-size="9">0 mm</text>
+                  <text x="4" y="58" fill="#6B7280" font-family="JetBrains Mono, monospace" font-size="9">-10</text>
+                  <text x="4" y="93" fill="#6B7280" font-family="JetBrains Mono, monospace" font-size="9">-20</text>
+
+                  <!-- PELT Changepoint Vertical Marker -->
+                  <line x1="340" y1="10" x2="340" y2="105" stroke="#F59E0B" stroke-width="1.2" stroke-dasharray="4 3"></line>
+                  <text x="345" y="18" fill="#F59E0B" font-family="JetBrains Mono, monospace" font-size="8.5">PELT Shift (2026-08-14)</text>
+
+                  <!-- Risk Window Shaded Band -->
+                  <rect x="470" y="10" width="115" height="95" fill="#EF4444" fill-opacity="0.08"></rect>
+                  <text x="476" y="18" fill="#EF4444" font-family="JetBrains Mono, monospace" font-size="8.5">PEW/AEW Risk: 18–26d</text>
+
+                  <!-- Historical SAR Displacement Line -->
+                  <polyline points="40,24 85,26 130,25 175,28 220,30 265,33 310,36 340,40 380,52 425,66 470,82" fill="none" stroke="#38BDF8" stroke-width="2"></polyline>
+                  <!-- Historical Points -->
+                  <g fill="#38BDF8">
+                    <circle cx="40" cy="24" r="2.5"></circle>
+                    <circle cx="130" cy="25" r="2.5"></circle>
+                    <circle cx="220" cy="30" r="2.5"></circle>
+                    <circle cx="310" cy="36" r="2.5"></circle>
+                    <circle cx="340" cy="40" r="3" fill="#F59E0B"></circle>
+                    <circle cx="425" cy="66" r="2.5"></circle>
+                    <circle cx="470" cy="82" r="3.5" fill="#EF4444" stroke="#F3F4F6" stroke-width="1"></circle>
+                  </g>
+
+                  <!-- Inverse-Velocity PEW/AEW Forecast Curve -->
+                  <path d="M 470 82 Q 525 95 580 108" fill="none" stroke="#EF4444" stroke-width="2" stroke-dasharray="4 3"></path>
+
+                  <!-- X-axis dates -->
+                  <text x="36" y="116" fill="#6B7280" font-family="JetBrains Mono, monospace" font-size="8.5">2025-06</text>
+                  <text x="190" y="116" fill="#6B7280" font-family="JetBrains Mono, monospace" font-size="8.5">2025-12</text>
+                  <text x="330" y="116" fill="#6B7280" font-family="JetBrains Mono, monospace" font-size="8.5">2026-08</text>
+                  <text x="460" y="116" fill="#6B7280" font-family="JetBrains Mono, monospace" font-size="8.5">2026-12</text>
+                  <text x="550" y="116" fill="#EF4444" font-family="JetBrains Mono, monospace" font-size="8.5">2027-01</text>
+                </svg>
+              </div>
+            </div>
+
+            <!-- DRAWER B: Spatial Transect Profile (T-01) -->
+            <div id="panel-transect" hidden class="flex flex-col gap-gutter-xs">
+              <div class="w-full h-36 bg-surface-container-low rounded-sm border border-outline-variant p-gutter-xs relative">
+                <svg viewBox="0 0 600 120" class="w-full h-full overflow-visible">
+                  <line x1="36" y1="22" x2="585" y2="22" stroke="#1F2937" stroke-width="1"></line>
+                  <line x1="36" y1="62" x2="585" y2="62" stroke="#1F2937" stroke-width="1" stroke-dasharray="2 3"></line>
+                  <text x="4" y="25" fill="#6B7280" font-family="JetBrains Mono, monospace" font-size="9">0 mm/yr</text>
+                  <text x="4" y="65" fill="#6B7280" font-family="JetBrains Mono, monospace" font-size="9">-10</text>
+                  <text x="4" y="100" fill="#6B7280" font-family="JetBrains Mono, monospace" font-size="9">-20</text>
+                  <!-- Transect Velocity Profile -->
+                  <path d="M 40 24 L 110 26 L 180 35 L 250 58 L 310 92 L 365 76 L 430 42 L 500 28 L 580 25" fill="none" stroke="#F59E0B" stroke-width="2"></path>
+                  <circle cx="310" cy="92" r="4" fill="#EF4444" stroke="#F3F4F6" stroke-width="1.2"></circle>
+                  <text x="318" y="95" fill="#EF4444" font-family="JetBrains Mono, monospace" font-size="9">Crest Max (-18.4 mm/yr)</text>
+                  <text x="40" y="116" fill="#6B7280" font-family="JetBrains Mono, monospace" font-size="8.5">A (0 m)</text>
+                  <text x="290" y="116" fill="#6B7280" font-family="JetBrains Mono, monospace" font-size="8.5">240 m</text>
+                  <text x="550" y="116" fill="#6B7280" font-family="JetBrains Mono, monospace" font-size="8.5">A&#39; (480 m)</text>
+                </svg>
+              </div>
+            </div>
+          </section>
+        </div>
+
+        <!-- 3. EXPANDABLE "ANALYST WORKSTATION" SLIDE-OVER DRAWER (~440px wide over map) -->
+        <aside id="workstation-drawer" data-component-id="drawer-left" data-component-type="drawer" data-component-variant="right" aria-labelledby="drawer-workstation-title" hidden class="absolute top-gutter-md right-gutter-md bottom-gutter-md w-[420px] rounded-md bg-surface-container/95 backdrop-blur-md border border-outline-variant p-panel-pad flex flex-col gap-gutter-md z-30 shadow-2xl overflow-y-auto">
+          <header class="flex items-center justify-between border-b border-outline-variant pb-gutter-sm shrink-0">
+            <div class="flex items-center gap-gutter-sm">
+              <span class="material-symbols-outlined text-primary" style="font-size: 18px;" aria-hidden="true">tune</span>
+              <h2 id="drawer-workstation-title" class="font-headline text-headline-sm text-on-surface" data-design-text-token="headline-sm">Analyst Workstation</h2>
+            </div>
+            <button type="button" id="workstation-close-btn" aria-label="Close workstation" class="inline-flex items-center justify-center w-7 h-7 rounded-sm text-on-surface-variant hover:text-on-surface hover:bg-surface-container-high">
+              <span class="material-symbols-outlined" style="font-size: 16px;" aria-hidden="true">close</span>
+            </button>
+          </header>
+
+          <!-- Card 1: Data Lake Catalog -->
+          <article class="rounded bg-surface-container-low border border-outline-variant p-gutter-md flex flex-col gap-gutter-sm">
+            <div class="flex items-center justify-between">
+              <h3 class="font-headline text-title-md text-on-surface">Data Lake Catalog</h3>
+              <span class="font-mono text-mono-xs text-on-surface-variant">GeoParquet &amp; COG</span>
+            </div>
+            <div class="flex flex-col gap-gutter-xs">
+              <button type="button" class="catalog-row w-full text-left px-gutter-sm py-gutter-xs rounded-sm bg-surface-container border border-primary/40 flex items-center justify-between">
+                <span class="font-mono text-mono-xs text-on-surface">demo_insar.parquet</span>
+                <span class="font-mono text-mono-xs text-emerald tabular-nums">1,240 rows</span>
+              </button>
+              <button type="button" class="catalog-row w-full text-left px-gutter-sm py-gutter-xs rounded-sm bg-surface-container border border-outline-variant hover:border-primary flex items-center justify-between">
+                <span class="font-mono text-mono-xs text-on-surface">tehri_sbas_v3.parquet</span>
+                <span class="font-mono text-mono-xs text-on-surface-variant tabular-nums">8,420 rows</span>
+              </button>
+              <button type="button" class="catalog-row w-full text-left px-gutter-sm py-gutter-xs rounded-sm bg-surface-container border border-outline-variant hover:border-primary flex items-center justify-between">
+                <span class="font-mono text-mono-xs text-primary">sentinel1_flood_ccd_202612.tif</span>
+                <span class="font-mono text-mono-xs text-primary">COG Overlay</span>
+              </button>
+            </div>
+          </article>
+
+          <!-- Card 2: Orbit Visibility & Thermal Separation -->
+          <article data-component-id="card-action" data-component-type="card" data-component-variant="action" class="rounded bg-surface-container-low border border-outline-variant p-gutter-md flex flex-col gap-gutter-sm">
+            <header class="flex items-center justify-between">
+              <h3 class="font-headline text-title-md text-on-surface" data-design-text-token="title-md">Orbit Visibility &amp; Thermal Separation</h3>
+            </header>
+            <div class="grid grid-cols-2 gap-gutter-sm">
+              <div class="p-gutter-sm rounded-sm bg-surface-container border border-outline-variant">
+                <div class="font-label text-label-sm text-on-surface-variant">Ascending Clear-Sky</div>
+                <div class="font-mono text-mono-md text-emerald tabular-nums">88.4% <span class="text-mono-xs text-on-surface-variant">12% layover</span></div>
+              </div>
+              <div class="p-gutter-sm rounded-sm bg-surface-container border border-outline-variant">
+                <div class="font-label text-label-sm text-on-surface-variant">Descending Clear-Sky</div>
+                <div class="font-mono text-mono-md text-primary tabular-nums">94.2% <span class="text-mono-xs text-on-surface-variant">6% shadow</span></div>
+              </div>
+              <div class="p-gutter-sm rounded-sm bg-surface-container border border-outline-variant">
+                <div class="font-label text-label-sm text-on-surface-variant">Structural Velocity</div>
+                <div class="font-mono text-mono-md text-crimson tabular-nums">-16.9 mm/yr</div>
+              </div>
+              <div class="p-gutter-sm rounded-sm bg-surface-container border border-outline-variant">
+                <div class="font-label text-label-sm text-on-surface-variant">Thermal Sensitivity</div>
+                <div class="font-mono text-mono-md text-amber tabular-nums">+0.14 mm/°C</div>
+              </div>
+            </div>
+            <footer class="flex items-center gap-gutter-sm pt-gutter-xs border-t border-outline-variant">
+              <button type="button" class="px-gutter-sm py-gutter-xs rounded-sm bg-surface-container-high border border-outline text-on-surface font-label text-label-md hover:border-primary">
+                <span data-design-text-token="label-md">Plan Visibility</span>
+              </button>
+              <button type="button" class="px-gutter-sm py-gutter-xs rounded-sm bg-surface-container-high border border-outline text-on-surface font-label text-label-md hover:border-primary">
+                <span data-design-text-token="label-md">Thermal Separation</span>
+              </button>
+            </footer>
+          </article>
+
+          <!-- Card 3: CAD / GIS Multi-Format Export -->
+          <article class="rounded bg-surface-container-low border border-outline-variant p-gutter-md flex flex-col gap-gutter-sm">
+            <h3 class="font-headline text-title-md text-on-surface">CAD / GIS Multi-Format Export</h3>
+            <div class="flex flex-wrap gap-gutter-xs">
+              <button type="button" class="px-gutter-sm py-gutter-xs rounded-sm bg-surface-container border border-outline-variant hover:border-primary font-mono text-mono-xs text-on-surface">AutoCAD DXF</button>
+              <button type="button" class="px-gutter-sm py-gutter-xs rounded-sm bg-surface-container border border-outline-variant hover:border-primary font-mono text-mono-xs text-on-surface">GeoPackage</button>
+              <button type="button" class="px-gutter-sm py-gutter-xs rounded-sm bg-surface-container border border-outline-variant hover:border-primary font-mono text-mono-xs text-on-surface">Shapefile ZIP</button>
+              <button type="button" class="px-gutter-sm py-gutter-xs rounded-sm bg-surface-container border border-outline-variant hover:border-primary font-mono text-mono-xs text-on-surface">GeoJSON</button>
+              <button type="button" class="px-gutter-sm py-gutter-xs rounded-sm bg-surface-container border border-outline-variant hover:border-primary font-mono text-mono-xs text-on-surface">CSV</button>
+            </div>
+          </article>
+
+          <!-- Card 4: Active AOI Watchlists -->
+          <article class="rounded bg-surface-container-low border border-outline-variant p-gutter-md flex flex-col gap-gutter-sm">
+            <h3 class="font-headline text-title-md text-on-surface">Active AOI Watchlists</h3>
+            <div class="flex flex-col gap-gutter-xs">
+              <div class="px-gutter-sm py-gutter-xs rounded-sm bg-surface-container border border-outline-variant flex items-center justify-between gap-gutter-sm">
+                <div class="min-w-0">
+                  <div class="font-body text-body-sm text-on-surface">Dam A Crest</div>
+                  <div class="font-mono text-mono-xs text-on-surface-variant tabular-nums">6d revisit · &lt;= -10 mm/yr</div>
+                </div>
+                <div class="flex items-center gap-gutter-xs shrink-0">
+                  <button type="button" aria-label="Run Dam A Crest watchlist now" class="px-gutter-xs py-gutter-2xs rounded-sm bg-primary-container text-primary font-label text-label-sm">Run Now</button>
+                  <button type="button" aria-label="Delete Dam A Crest watchlist" class="p-gutter-2xs rounded-sm text-on-surface-variant hover:text-crimson">
+                    <span class="material-symbols-outlined" style="font-size: 14px;" aria-hidden="true">delete</span>
+                  </button>
+                </div>
+              </div>
+              <div class="px-gutter-sm py-gutter-xs rounded-sm bg-surface-container border border-outline-variant flex items-center justify-between gap-gutter-sm">
+                <div class="min-w-0">
+                  <div class="font-body text-body-sm text-on-surface">Spillway Toe</div>
+                  <div class="font-mono text-mono-xs text-on-surface-variant tabular-nums">6d revisit · &lt;= -8 mm/yr</div>
+                </div>
+                <div class="flex items-center gap-gutter-xs shrink-0">
+                  <button type="button" aria-label="Run Spillway Toe watchlist now" class="px-gutter-xs py-gutter-2xs rounded-sm bg-primary-container text-primary font-label text-label-sm">Run Now</button>
+                  <button type="button" aria-label="Delete Spillway Toe watchlist" class="p-gutter-2xs rounded-sm text-on-surface-variant hover:text-crimson">
+                    <span class="material-symbols-outlined" style="font-size: 14px;" aria-hidden="true">delete</span>
+                  </button>
+                </div>
+              </div>
+            </div>
+          </article>
+        </aside>
+      </main>
+
+      <!-- 4. RIGHT AGENTIC COPILOT SIDEBAR (400px fixed width) -->
+      <aside class="w-[380px] xl:w-[400px] shrink-0 bg-surface-container border-l border-outline-variant flex flex-col min-h-0">
+
+        <!-- TOP SECTION: 5-Stage Live InSAR Pipeline Progress Stepper -->
+        <section class="p-gutter-md border-b border-outline-variant bg-surface-container-low flex flex-col gap-gutter-sm shrink-0">
+          <div class="flex items-center justify-between">
+            <div class="flex items-center gap-gutter-xs">
+              <span class="w-2 h-2 rounded-full bg-primary" aria-hidden="true"></span>
+              <h2 class="font-headline text-title-md text-on-surface">Live InSAR Pipeline</h2>
+            </div>
+            <span class="px-gutter-sm py-gutter-2xs rounded-sm bg-primary-container border border-primary/40 font-mono text-mono-xs text-on-primary-container tabular-nums">
+              JOB-8841
+            </span>
+          </div>
+
+          <!-- 5-Stage Horizontal Compact Stepper -->
+          <div class="grid grid-cols-5 gap-gutter-xs items-center">
+            <!-- Stage 1: Done -->
+            <div class="flex flex-col gap-gutter-2xs">
+              <div class="h-1.5 rounded-full bg-emerald"></div>
+              <span class="font-mono text-mono-xs text-emerald truncate">Queued</span>
+            </div>
+            <!-- Stage 2: Done -->
+            <div class="flex flex-col gap-gutter-2xs">
+              <div class="h-1.5 rounded-full bg-emerald"></div>
+              <span class="font-mono text-mono-xs text-emerald truncate">SLC/STAC</span>
+            </div>
+            <!-- Stage 3: Done -->
+            <div class="flex flex-col gap-gutter-2xs">
+              <div class="h-1.5 rounded-full bg-emerald"></div>
+              <span class="font-mono text-mono-xs text-emerald truncate">PyGMTSAR</span>
+            </div>
+            <!-- Stage 4: Active -->
+            <div class="flex flex-col gap-gutter-2xs">
+              <div class="h-1.5 rounded-full bg-primary"></div>
+              <span class="font-mono text-mono-xs text-primary font-semibold truncate">MintPy</span>
+            </div>
+            <!-- Stage 5: Pending -->
+            <div class="flex flex-col gap-gutter-2xs">
+              <div class="h-1.5 rounded-full bg-outline"></div>
+              <span class="font-mono text-mono-xs text-on-surface-variant truncate">PELT/TDAD</span>
+            </div>
+          </div>
+        </section>
+
+        <!-- MIDDLE SECTION: Conversational GeoAI Chat Stream (SSE) -->
+        <section class="flex-1 overflow-y-auto p-gutter-md flex flex-col gap-gutter-md min-h-0">
+          <!-- Suggested Quick-Prompt Chips -->
+          <div class="flex flex-wrap gap-gutter-xs">
+            <button type="button" class="quick-prompt-chip px-gutter-sm py-gutter-xs rounded-full bg-surface-container-high border border-outline-variant hover:border-primary font-label text-label-sm text-on-surface transition-colors duration-state-change">
+              Critical Dam A alerts
+            </button>
+            <button type="button" class="quick-prompt-chip px-gutter-sm py-gutter-xs rounded-full bg-surface-container-high border border-outline-variant hover:border-primary font-label text-label-sm text-on-surface transition-colors duration-state-change">
+              Detect monsoon flood change
+            </button>
+            <button type="button" class="quick-prompt-chip px-gutter-sm py-gutter-xs rounded-full bg-surface-container-high border border-outline-variant hover:border-primary font-label text-label-sm text-on-surface transition-colors duration-state-change">
+              Best orbit geometry
+            </button>
+          </div>
+
+          <!-- Chat Stream -->
+          <div id="chat-stream" class="flex flex-col gap-gutter-md">
+            <!-- User Bubble -->
+            <div class="self-end max-w-[88%] rounded bg-primary-container border border-primary/40 px-gutter-md py-gutter-sm">
+              <p class="font-body text-body-md text-on-primary-container">
+                Analyze critical subsidence on Dam A and check downstream flood change.
+              </p>
+            </div>
+
+            <!-- Copilot Bubble with Structured Geospatial Answer + MCP Tool Trace + Zoom Chip -->
+            <div class="self-start w-full rounded bg-surface-container-low border border-outline-variant p-gutter-md flex flex-col gap-gutter-sm">
+              <div class="flex items-center justify-between">
+                <div class="flex items-center gap-gutter-xs">
+                  <span class="material-symbols-outlined text-primary" style="font-size: 16px;" aria-hidden="true">smart_toy</span>
+                  <span class="font-headline text-title-md text-on-surface">GeoAI Copilot</span>
+                </div>
+                <span class="font-mono text-mono-xs text-on-surface-variant">SSE · 17:44:12</span>
+              </div>
+
+              <p class="font-body text-body-md text-on-surface text-balance">
+                Detected <span class="font-mono text-crimson font-semibold">3 critical scatterers</span> (&lt;= -10 mm/yr) along Dam A crest in <span class="font-mono text-mono-sm text-primary">EPSG:4326</span>. Peak deformation at <span class="font-mono text-mono-sm text-on-surface">PS-0412</span> reached <span class="font-mono text-crimson">-18.4 mm/yr</span> (acceleration <span class="font-mono text-amber">-6.2 mm/yr²</span>, coherence <span class="font-mono text-emerald">γ = 0.84</span>) with a PELT changepoint on <span class="font-mono text-mono-sm">2026-08-14</span>.
+              </p>
+
+              <p class="font-body text-body-sm text-on-surface-variant">
+                Downstream TerraMind CCD flagged <span class="font-mono text-primary">4.2 ha</span> of toe-seepage backscatter change in <span class="font-mono text-mono-xs">sentinel1_flood_ccd_202612.tif</span>.
+              </p>
+
+              <!-- Collapsible MCP Tool Trace Pills -->
+              <div class="flex flex-col gap-gutter-xs pt-gutter-xs border-t border-outline-variant">
+                <details open class="rounded-sm bg-surface-container border border-outline-variant px-gutter-sm py-gutter-xs">
+                  <summary class="cursor-pointer flex items-center justify-between font-mono text-mono-xs text-primary">
+                    <span>MCP: duckdb_spatial_intersect</span>
+                    <span class="text-emerald">18 ms</span>
+                  </summary>
+                  <div class="mt-gutter-xs font-mono text-mono-xs text-on-surface-variant tabular-nums">
+                    table=demo_insar.parquet · matched=3 critical PS · crs=EPSG:4326
+                  </div>
+                </details>
+
+                <details class="rounded-sm bg-surface-container border border-outline-variant px-gutter-sm py-gutter-xs">
+                  <summary class="cursor-pointer flex items-center justify-between font-mono text-mono-xs text-primary">
+                    <span>MCP: run_terramind_change</span>
+                    <span class="text-emerald">142 ms</span>
+                  </summary>
+                  <div class="mt-gutter-xs font-mono text-mono-xs text-on-surface-variant tabular-nums">
+                    cog=sentinel1_flood_ccd_202612.tif · area=4.2 ha · conf=0.91
+                  </div>
+                </details>
+              </div>
+
+              <!-- Clickable Map Action Chip -->
+              <div class="pt-gutter-xs">
+                <button type="button" id="zoom-alerts-btn" class="inline-flex items-center gap-gutter-xs px-gutter-sm py-gutter-xs rounded-full bg-primary-container border border-primary/50 hover:border-primary text-on-primary-container font-label text-label-md transition-colors duration-state-change">
+                  <span class="material-symbols-outlined text-primary" style="font-size: 14px;" aria-hidden="true">center_focus_strong</span>
+                  <span>Zoom Map to Alerts</span>
+                </button>
+              </div>
+            </div>
+          </div>
+        </section>
+
+        <!-- BOTTOM SECTION: Prompt Composer -->
+        <footer class="p-gutter-md border-t border-outline-variant bg-surface-container-low shrink-0">
+          <form id="copilot-form" class="rounded bg-surface-container border border-outline focus-within:border-primary p-gutter-sm flex flex-col gap-gutter-sm transition-colors duration-state-change">
+            <textarea id="copilot-input" rows="2" placeholder="Ask about deformation alerts, run GeoAI flood change, or schedule InSAR..." class="w-full bg-transparent border-0 p-0 text-body-md text-on-surface placeholder:text-on-surface-muted focus:ring-0 resize-none"></textarea>
+            <div class="flex items-center justify-between">
+              <span class="font-mono text-mono-xs text-on-surface-variant">MCP · 14 GeoAI tools ready</span>
+              <div class="flex items-center gap-gutter-xs">
+                <button data-component-id="button-icon" data-component-type="button" data-component-variant="icon" type="button" aria-label="Voice dictation" class="inline-flex items-center justify-center w-8 h-8 rounded-sm bg-surface-container-high text-on-surface-variant border border-outline-variant hover:text-on-surface hover:border-outline transition-colors duration-state-change">
+                  <span class="material-symbols-outlined" style="font-size: 16px;" aria-hidden="true">mic</span>
+                </button>
+                <button type="submit" class="inline-flex items-center gap-gutter-xs px-gutter-md py-gutter-xs rounded-sm bg-primary text-on-primary font-label text-label-lg hover:opacity-90 transition-opacity duration-state-change">
+                  <span>Send</span>
+                  <span class="material-symbols-outlined" style="font-size: 15px;" aria-hidden="true">send</span>
+                </button>
+              </div>
+            </div>
+          </form>
+        </footer>
+      </aside>
+
+    </div>
+  </div>
+
+  <!-- Minimal Inline Interactivity Script -->
+  <script>
+    (function () {
+      // Workstation Drawer Toggle
+      const wsBtn = document.getElementById('workstation-toggle-btn');
+      const wsClose = document.getElementById('workstation-close-btn');
+      const wsDrawer = document.getElementById('workstation-drawer');
+      if (wsBtn && wsDrawer) {
+        wsBtn.addEventListener('click', () => {
+          const isHidden = wsDrawer.hasAttribute('hidden');
+          if (isHidden) wsDrawer.removeAttribute('hidden');
+          else wsDrawer.setAttribute('hidden', '');
+        });
+      }
+      if (wsClose && wsDrawer) {
+        wsClose.addEventListener('click', () => wsDrawer.setAttribute('hidden', ''));
+      }
+
+      // Bottom Telemetry Drawer Tabs (Drawer A vs Drawer B)
+      const tabTs = document.getElementById('tab-timeseries');
+      const tabTr = document.getElementById('tab-transect');
+      const panelTs = document.getElementById('panel-timeseries');
+      const panelTr = document.getElementById('panel-transect');
+      const hudTransectBtn = document.getElementById('hud-transect-btn');
+
+      function showTab(tab) {
+        if (tab === 'timeseries') {
+          panelTs.removeAttribute('hidden');
+          panelTr.setAttribute('hidden', '');
+          tabTs.classList.add('bg-surface-container-high', 'border', 'border-primary/40', 'text-on-surface');
+          tabTs.classList.remove('text-on-surface-variant');
+          tabTr.classList.remove('bg-surface-container-high', 'border', 'border-primary/40', 'text-on-surface');
+          tabTr.classList.add('text-on-surface-variant');
+        } else {
+          panelTr.removeAttribute('hidden');
+          panelTs.setAttribute('hidden', '');
+          tabTr.classList.add('bg-surface-container-high', 'border', 'border-primary/40', 'text-on-surface');
+          tabTr.classList.remove('text-on-surface-variant');
+          tabTs.classList.remove('bg-surface-container-high', 'border', 'border-primary/40', 'text-on-surface');
+          tabTs.classList.add('text-on-surface-variant');
+        }
+      }
+      if (tabTs && tabTr) {
+        tabTs.addEventListener('click', () => showTab('timeseries'));
+        tabTr.addEventListener('click', () => showTab('transect'));
+      }
+      if (hudTransectBtn) {
+        hudTransectBtn.addEventListener('click', () => showTab('transect'));
+      }
+
+      // Layer Visibility Toggles & Opacity
+      const togglePs = document.getElementById('toggle-ps');
+      const toggleAssets = document.getElementById('toggle-assets');
+      const toggleCog = document.getElementById('toggle-cog');
+      const layerPs = document.getElementById('layer-ps-points');
+      const layerAssets = document.getElementById('layer-assets');
+      const layerCog = document.getElementById('layer-cog');
+      const opacitySlider = document.getElementById('cog-opacity-slider');
+      const opacityVal = document.getElementById('cog-opacity-val');
+
+      if (togglePs && layerPs) {
+        togglePs.addEventListener('change', () => {
+          layerPs.style.display = togglePs.checked ? '' : 'none';
+        });
+      }
+      if (toggleAssets && layerAssets) {
+        toggleAssets.addEventListener('change', () => {
+          layerAssets.style.display = toggleAssets.checked ? '' : 'none';
+        });
+      }
+      if (toggleCog && layerCog) {
+        toggleCog.addEventListener('change', () => {
+          layerCog.style.display = toggleCog.checked ? '' : 'none';
+        });
+      }
+      if (opacitySlider && layerCog && opacityVal) {
+        opacitySlider.addEventListener('input', () => {
+          layerCog.setAttribute('opacity', (opacitySlider.value / 100).toFixed(2));
+          opacityVal.textContent = opacitySlider.value + '%';
+        });
+      }
+
+      // Interactive PS Point Selection
+      document.querySelectorAll('.ps-point').forEach((pt) => {
+        pt.addEventListener('click', () => {
+          const id = pt.getAttribute('data-id');
+          const vel = pt.getAttribute('data-vel');
+          const acc = pt.getAttribute('data-acc');
+          const coh = pt.getAttribute('data-coh');
+          const sev = pt.getAttribute('data-sev');
+          if (!id) return;
+          document.getElementById('ps-id-label').textContent = id;
+          document.getElementById('ps-vel-label').textContent = vel + ' mm/yr';
+          document.getElementById('ps-acc-label').textContent = acc + ' mm/yr²';
+          document.getElementById('ps-coh-label').textContent = 'γ ' + coh;
+          const badge = document.getElementById('ps-sev-badge');
+          if (badge) badge.querySelector('span').textContent = sev;
+          showTab('timeseries');
+        });
+      });
+
+      // Basemap Segmented Toggle
+      document.querySelectorAll('.basemap-btn').forEach((btn) => {
+        btn.addEventListener('click', () => {
+          document.querySelectorAll('.basemap-btn').forEach((b) => {
+            b.classList.remove('bg-surface-container-high', 'text-primary', 'border', 'border-primary/30');
+            b.classList.add('text-on-surface-variant');
+          });
+          btn.classList.add('bg-surface-container-high', 'text-primary', 'border', 'border-primary/30');
+          btn.classList.remove('text-on-surface-variant');
+        });
+      });
+
+      // Quick Prompt Chips populate Composer
+      const input = document.getElementById('copilot-input');
+      document.querySelectorAll('.quick-prompt-chip').forEach((chip) => {
+        chip.addEventListener('click', () => {
+          if (input) {
+            input.value = chip.textContent.trim();
+            input.focus();
+          }
+        });
+      });
+    })();
+  </script>
+
+
+</body></html>

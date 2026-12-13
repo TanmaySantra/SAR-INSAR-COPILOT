@@ -1,14 +1,19 @@
-# Python & virtual environments
+# Python, Numba & virtual environments
 .venv/
 venv/
 env/
 __pycache__/
+__numba_cache__/
 *.py[cod]
 *$py.class
+*.nbi
+*.nbc
 *.egg-info/
 .eggs/
 dist/
 build/
+tmp/
+scratch/
 
 # Testing, coverage & linters
 .pytest_cache/
@@ -19,12 +24,17 @@ build/
 htmlcov/
 coverage.xml
 
-# Environment variables & secrets (keep .env.example)
+# Environment variables, secrets & TLS certificates (keep .env.example)
 .env
 .env.*
 !.env.example
+deploy/certs/
+*.pem
+*.key
+*.crt
+*.csr
 
-# Runtime spatial data lake, jobs & benchmark outputs (keep .gitkeep structure)
+# Runtime spatial data lake, state databases, jobs & cache outputs (keep .gitkeep structure)
 data/*
 !data/raw/
 !data/geoparquet/
@@ -36,10 +46,19 @@ data/geoparquet/*
 data/cogs/*
 !data/cogs/.gitkeep
 data/jobs/
+data/cache/
+*.db
+*.db-wal
+*.db-shm
+*.sqlite
+*.sqlite3
+*.duckdb
+*.duckdb.wal
 
 # Model weights & HuggingFace / xet caches (keep .gitkeep)
 models_weights/*
 !models_weights/.gitkeep
+.cache/
 *.safetensors
 *.bin
 *.pt
@@ -47,7 +66,7 @@ models_weights/*
 *.ckpt
 *.onnx
 
-# Geospatial, SAR & InSAR artifacts
+# Geospatial, SAR, InSAR & CAD/GIS export artifacts
 *.tif
 *.tiff
 *.parquet
@@ -62,6 +81,23 @@ models_weights/*
 *.slc
 *.int
 *.unw
+*.gpkg
+*.shp
+*.shx
+*.dbf
+*.cpg
+*.prj
+*.dxf
+
+# Frontend (Node / Vite build outputs & logs)
+node_modules/
+frontend/node_modules/
+frontend/dist/
+frontend/.vite/
+.vite/
+npm-debug.log*
+yarn-debug.log*
+pnpm-debug.log*
 
 # Workers, logs, OS & IDE files
 celerybeat-schedule*
@@ -73,3 +109,5 @@ Thumbs.db
 .vscode/
 .idea/
 *.swp
+*.swo
+*~

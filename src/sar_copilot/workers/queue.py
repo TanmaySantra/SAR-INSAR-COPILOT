@@ -43,18 +43,26 @@ class JobRecord(BaseModel):
 
 
 class PersistentJobStore:
-    """Thread-safe JSON-backed job registry surviving process restarts."""
+    """Thread-safe job registry backed by SQLAlchemy (PostgreSQL/SQLite) or JSON files."""
 
-    def __init__(self, jobs_dir: Path) -> None:
+    def __init__(self, jobs_dir: Path, *, db_dsn: str = "") -> None:
         self.jobs_dir = jobs_dir
         self.jobs_dir.mkdir(parents=True, exist_ok=True)
         self._lock = threading.RLock()
+        self._sql = None
+        if db_dsn.strip():
+            from sar_copilot.core.state_db import SQLStateStore
+
+            self._sql = SQLStateStore(db_dsn.strip())
 
     def _path(self, job_id: str) -> Path:
         return self.jobs_dir / f"{job_id}.json"
 
     def save(self, record: JobRecord) -> JobRecord:
-        """Persist a JobRecord atomically to disk."""
+        """Persist a JobRecord atomically to SQL store or disk JSON."""
+        if self._sql is not None:
+            self._sql.save_job(record.model_dump())
+            return record
         with self._lock:
             target = self._path(record.job_id)
             tmp_path = target.with_suffix(".json.tmp")
@@ -64,18 +72,33 @@ class PersistentJobStore:
 
     def load(self, job_id: str) -> JobRecord | None:
         """Load a JobRecord by ID if it exists."""
+        if self._sql is not None:
+            row = self._sql.load_job(job_id)
+            return JobRecord(**row) if row else None
         target = self._path(job_id)
         with self._lock:
             if not target.exists():
                 return None
             return JobRecord.model_validate_json(target.read_text(encoding="utf-8"))
 
-    def list_all(self) -> list[JobRecord]:
-        """Return all persisted job records sorted newest first."""
+    def list_all(self, *, limit: int = 100, offset: int = 0) -> list[JobRecord]:
+        """Return persisted job records sorted newest first with bounded pagination."""
+        safe_limit = max(1, min(limit, 1000))
+        safe_offset = max(0, offset)
+        if self._sql is not None:
+            return [
+                JobRecord(**row)
+                for row in self._sql.list_jobs(limit=safe_limit, offset=safe_offset)
+            ]
         with self._lock:
+            files = sorted(
+                self.jobs_dir.glob("*.json"),
+                key=lambda p: p.stat().st_mtime,
+                reverse=True,
+            )
+            page = files[safe_offset : safe_offset + safe_limit]
             records = [
-                JobRecord.model_validate_json(p.read_text(encoding="utf-8"))
-                for p in self.jobs_dir.glob("*.json")
+                JobRecord.model_validate_json(p.read_text(encoding="utf-8")) for p in page
             ]
         return sorted(records, key=lambda r: r.created_at, reverse=True)
 
@@ -90,8 +113,9 @@ class JobQueueManager:
         *,
         backend: Literal["local", "celery"] = "local",
         celery_app_instance: Any | None = None,
+        db_dsn: str = "",
     ) -> None:
-        self.store = PersistentJobStore(jobs_dir)
+        self.store = PersistentJobStore(jobs_dir, db_dsn=db_dsn)
         self.backend = backend
         self._celery_app = celery_app_instance
         self._executor = ThreadPoolExecutor(max_workers=max_workers, thread_name_prefix="sar-job")
@@ -118,8 +142,9 @@ class JobQueueManager:
         task_kwargs: dict[str, Any],
         payload: dict[str, Any] | None = None,
         job_id: str | None = None,
+        dispatch_timeout: float = 5.0,
     ) -> JobRecord:
-        """Dispatch a task to Celery/Redis while persisting local job metadata."""
+        """Dispatch a task to Celery/Redis with timeout while persisting local job metadata."""
         jid = job_id or f"{job_type}_{uuid.uuid4().hex[:12]}"
         now = self._now_iso()
         record = JobRecord(
@@ -140,7 +165,29 @@ class JobQueueManager:
                 "job_id": jid,
                 "jobs_dir": str(self.store.jobs_dir),
             }
-        celery_client.send_task(task_name, kwargs=enriched_kwargs, task_id=jid)
+        dispatch_pool = ThreadPoolExecutor(max_workers=1, thread_name_prefix="sar-celery-send")
+        try:
+            fut = dispatch_pool.submit(
+                celery_client.send_task,
+                task_name,
+                kwargs=enriched_kwargs,
+                task_id=jid,
+            )
+            fut.result(timeout=dispatch_timeout)
+        except Exception as exc:
+            logger.exception("Failed dispatching Celery task %s (%s)", jid, task_name)
+            self.store.save(
+                record.model_copy(
+                    update={
+                        "status": "failed",
+                        "error": f"Broker dispatch failed: {exc}",
+                        "updated_at": self._now_iso(),
+                    }
+                )
+            )
+            raise
+        finally:
+            dispatch_pool.shutdown(wait=False)
         return record
 
     def submit(
@@ -196,6 +243,9 @@ class JobQueueManager:
                     )
                 )
                 raise
+            finally:
+                with self._lock:
+                    self._futures.pop(jid, None)
 
         future = self._executor.submit(_runner)
         with self._lock:
@@ -224,9 +274,9 @@ class JobQueueManager:
                     record = self.store.save(record.model_copy(update=updates))
         return record
 
-    def list_jobs(self) -> list[JobRecord]:
-        """List all persisted jobs."""
-        return self.store.list_all()
+    def list_jobs(self, *, limit: int = 100, offset: int = 0) -> list[JobRecord]:
+        """List persisted jobs with pagination."""
+        return self.store.list_all(limit=limit, offset=offset)
 
     def wait(self, job_id: str, timeout: float = 15.0) -> JobRecord | None:
         """Wait for an active job future or Celery AsyncResult to complete."""
@@ -240,6 +290,11 @@ class JobQueueManager:
                 self._get_celery().AsyncResult(job_id).get(timeout=timeout)
         return self.get(job_id)
 
-    def shutdown(self, wait: bool = True) -> None:
-        """Shutdown local background worker pool cleanly."""
-        self._executor.shutdown(wait=wait)
+    def shutdown(self, wait: bool = True, cancel_pending: bool = True) -> None:
+        """Shutdown local background worker pool and cancel queued futures cleanly."""
+        with self._lock:
+            pending = list(self._futures.values())
+        if cancel_pending:
+            for fut in pending:
+                fut.cancel()
+        self._executor.shutdown(wait=wait, cancel_futures=cancel_pending)

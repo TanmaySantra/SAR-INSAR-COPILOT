@@ -1,0 +1,22 @@
+{
+  "name": "sar-insar-copilot-frontend",
+  "private": true,
+  "version": "0.1.0",
+  "type": "module",
+  "scripts": {
+    "dev": "vite",
+    "build": "vite build",
+    "preview": "vite preview"
+  },
+  "dependencies": {
+    "@deck.gl/core": "^9.0.32",
+    "@deck.gl/layers": "^9.0.32",
+    "@deck.gl/mapbox": "^9.0.32",
+    "maplibre-gl": "^4.7.1",
+    "vue": "^3.5.13"
+  },
+  "devDependencies": {
+    "@vitejs/plugin-vue": "^5.2.1",
+    "vite": "^6.0.11"
+  }
+}

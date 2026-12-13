@@ -3,6 +3,8 @@
 from __future__ import annotations
 
 import json
+import subprocess
+import sys
 from datetime import UTC, datetime
 from pathlib import Path
 from types import SimpleNamespace
@@ -74,6 +76,8 @@ async def test_fastmcp_registers_and_invokes_all_geospatial_tools(app_settings: 
             "run_sar_change_detection",
             "schedule_insar_stack",
             "get_insar_job_status",
+            "forecast_insar_risk",
+            "decompose_2d_los",
         }
 
         dam_res = _extract_mcp_json(
@@ -175,3 +179,22 @@ def test_langgraph_agent_executes_tool_calling_loop(app_settings: Settings) -> N
         assert "EPSG:4326" in result["reply"]
     finally:
         toolset.insar_service.shutdown()
+
+
+@pytest.mark.parametrize(
+    "module_name",
+    [
+        "sar_copilot.copilot.mcp_server",
+        "sar_copilot.copilot.tools",
+        "sar_copilot.copilot.agent",
+        "sar_copilot.services.copilot_service",
+    ],
+)
+def test_fresh_subprocess_imports_have_no_circular_import(module_name: str) -> None:
+    proc = subprocess.run(
+        [sys.executable, "-c", f"import {module_name}"],
+        capture_output=True,
+        text=True,
+        check=False,
+    )
+    assert proc.returncode == 0, proc.stderr
