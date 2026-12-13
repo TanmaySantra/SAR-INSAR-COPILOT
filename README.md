@@ -1,58 +1,58 @@
 # All-Weather SAR + InSAR Copilot (`sar-insar-copilot`)
 
-Standalone, cloud-native and air-gapped deployable **GeoAI & Deformation Physics Copilot** built on open geospatial standards (**STAC, Cloud-Optimized GeoTIFF, GeoParquet, DuckDB Spatial, TiTiler, MCP, and LangGraph**).
+Standalone, cloud-native, and 100% air-gapped deployable **GeoAI & Deformation Physics Command Center** built on open geospatial standards (**STAC, Cloud-Optimized GeoTIFF, GeoParquet, DuckDB Spatial, TiTiler, MapLibre GL JS + deck.gl, MCP, and LangGraph**).
 
 ---
 
-## Why SAR + InSAR?
+## Key Capabilities
 
-Traditional optical satellite and drone pipelines fail under monsoon cloud cover, fog, smoke, and nighttime operations, and standard RGB computer vision cannot detect millimeter-scale structural movement. **All-Weather SAR + InSAR Copilot** unifies:
-
-1. **All-Weather Multimodal SAR + Optical GeoAI (`TerraMindRunner`)**
-   - Cloud-penetrating flood & construction change detection and SAR-to-Optical translation via `TerraTorch` / `ibm-esa-geospatial/TerraMind-1.0-base` (with CPU/GPU auto-detection, raised-cosine tiled blending, and a DEM-slope-aware SAR physics baseline).
-   - Emits validated **Cloud-Optimized GeoTIFFs (COGs)** served by **TiTiler** plus vectorized WGS84 GeoJSON & GeoParquet alerts (with optional `SAM-Geo` boundary refinement).
-2. **Millimeter-Scale InSAR Deformation Physics (`SBASProcessor` + `ruptures`)**
-   - Sentinel-1 SBAS displacement processing (`PyGMTSAR` + `MintPy` hooks + synthetic 12-day SBAS physics mode for offline/CI runs), PELT velocity changepoint detection, quadratic acceleration scoring (`mm/yr²`), and `low` / `medium` / `critical` risk classification.
-3. **Cloud-Native Spatial Data Lake (`DuckDB Spatial` + `GeoParquet`)**
-   - Sub-second velocity/coherence filtering and spatial polygon-intersection joins (`ST_Intersects`, `ST_DWithin`) against infrastructure assets (dams, metro tunnels, mine slopes).
-4. **Sovereign Agentic Copilot (`MCP` + `LangGraph`)**
-   - `MCPServer` / `FastMCP` server and `LangGraph` tool-calling agent supporting cloud OpenAI-compatible APIs or 100% air-gapped `Ollama` / `vLLM` (with deterministic spatial tool fallback).
-5. **Interactive MapLibre GL JS + deck.gl Viewer**
-   - Velocity-colored scatterers (`green → amber → red`), TiTiler COG raster overlays with opacity control, interactive AOI bounding-box drawing, and conversational Copilot drawer served at `http://localhost:8000/`.
+1. **All-Weather Multimodal SAR + Optical GeoAI (`TerraMindRunner` + `SiameseSARChangeHead`)**
+   - Cloud-penetrating **flood change**, **construction change**, **Coherent Change Detection (CCD)**, and **SAR-to-Optical RGB translation** powered by `TerraTorch` / `ibm-esa-geospatial/TerraMind-1.0-base`, with raised-cosine tiled blending and DEM-slope-aware SAR physics baseline.
+   - Emits validated **Cloud-Optimized GeoTIFFs (COGs)** streamed via **TiTiler** alongside vectorized GeoParquet & GeoJSON alerts.
+2. **Millimeter-Scale InSAR Physics & Structural Engineering Suite**
+   - Sentinel-1 & NISAR SBAS / PS-InSAR / Hybrid inversion (`PyGMTSAR` + `MintPy` hooks + Berardino 2002 SVD stack solver + synthetic physics mode), `ruptures` **PELT changepoint detection** (configurable `INSAR_CHANGEPOINT_PENALTY`), **TDAD** topographic delay correction, **Thermal vs. Structural** displacement separation, **GNSS orbital ramp** calibration, **Ascending/Descending 2D LOS** decomposition, **Layover/Shadow visibility planning**, and **Hybrid PEW + AEW** inverse-velocity failure window forecasting.
+3. **Multi-Replica Cloud-Native Spatial Data Lake (`DuckDB Spatial` + `PostgreSQL` + `GeoParquet`)**
+   - Parameterized DuckDB Spatial queries (`ST_Intersects`, `ST_DWithin`), cross-section transect profiling, custom asset boundary ingestion (GeoJSON, Shapefile ZIP, GeoPackage, KML), and multi-format CAD/GIS exports (**GeoJSON, AutoCAD DXF, GeoPackage `.gpkg`, Zipped Shapefile, CSV**).
+   - Shared transactional persistence (`SQLStateStore` backing jobs, watchlists, usage metering, audit logs, and Copilot sessions) over PostgreSQL / SQLite + Redis/Celery async workers.
+4. **Sovereign Agentic Spatial Copilot (`MCP` + `LangGraph`)**
+   - Exposes **8 structured MCP tools** (`FastMCP`) to an OpenAI-compatible `LangGraph` ReAct agent (cloud API or air-gapped local `Ollama` / `vLLM`), with Server-Sent Events (SSE) streaming, session memory, and a deterministic spatial fallback.
+   - Executive **PDF & Markdown Risk Briefing** generator and recurring **AOI Watchlists**.
+5. **Stitch-Designed Vue 3 Command Center (2D + Full 3D DEM Relief & Velocity Columns)**
+   - Built with **Vue 3 + MapLibre GL JS + deck.gl** (`frontend/`): dark obsidian-slate Command Center UI with **Air-Gapped** raster/graticule basemap + pure-Python Terrarium DEM tiles (`/terrain/{z}/{x}/{y}.png`) or **CARTO Dark** online mode.
+   - Toggleable **`3D Relief`** mode combining MapLibre 3D DEM terrain + hillshade with deck.gl **3D Velocity Columns (`ColumnLayer`)** and extruded 3D infrastructure assets, plus epoch timelapse playback, point time-series/forecast charts, spatial transect profiles, and an expandable **Analyst Workstation** drawer.
 
 ---
 
 ## Architecture
 
 ```text
-+-----------------------------------------------------------------------+
-|   MapLibre GL JS + deck.gl Viewer  (frontend/index.html + app.js)     |
-+-----------------------------------+-----------------------------------+
-                                    | REST (/api/v1) + XYZ Tiles
-          +-------------------------+-------------------------+
-          v                                                   v
-+-----------------------+                           +-----------------------+
-|  FastAPI (/api/v1)    |                           |  TiTiler (:8080)      |
-|  thin HTTP routes     |                           |  COG Tile Server      |
-+-----------+-----------+                           +-----------+-----------+
-            |                                                   ^
-            v                                                   |
-+---------------------------------------------------------------+-------+
-|  Services Layer  (STACService, LakeService, GeoAIService,             |
-|                   InSARService, CopilotService)                       |
-+-----+--------------------+--------------------+-----------------------+
-      |                    |                    |
-      v                    v                    v
-+----------------+ +--------------------+ +-----------------------------+
-| STACIngestor   | | TerraMindRunner    | | SBASProcessor + JobQueue    |
-| pystac+odc-stac| | TerraTorch + COG   | | PyGMTSAR/MintPy + ruptures  |
-+----------------+ +--------------------+ +--------------+--------------+
-                                                         |
-                                                         v
-+---------------------------------------+ +-----------------------------+
-| Copilot Layer (MCPServer + LangGraph) | | SpatialLake (DuckDB Spatial |
-| Cloud LLM or Air-Gapped Ollama / vLLM | | + GeoParquet data/geoparquet|
-+---------------------------------------+ +-----------------------------+
++---------------------------------------------------------------------------------+
+|    Vue 3 Stitch Command Center (MapLibre GL JS 3D DEM + deck.gl ColumnLayer)    |
++----------------------------------------+----------------------------------------+
+                                         | HTTPS (Nginx TLS / SSE) + XYZ Tiles
+          +------------------------------+------------------------------+
+          v                                                             v
++----------------------------------+                          +-------------------+
+|  FastAPI (/api/v1)               |                          |  TiTiler (2.4.0)  |
+|  Auth / RBAC / Prometheus Metrics|                          |  COG Tile Server  |
++----------------+-----------------+                          +---------+---------+
+                 |                                                      ^
+   +-------------+-------------+---------------------+                  |
+   v             v             v                     v                  |
++----------+ +------------+ +------------+ +-------------------+        |
+|STAC Client| |TerraMind   | |SBAS/PS/TDAD| |Copilot (MCP +     |        |
+|odc-stac  | |Siamese Head| |PyGMTSAR +  | |LangGraph + Ollama)|        |
++----------+ +-----+------+ |MintPy/SVD  | +-------------------+        |
+                   |        +------+-----+                              |
+                   v               v                                    |
+         +----------------------------------------+                     |
+         | SpatialLake (DuckDB Spatial +          |---------------------+
+         | GeoParquet + S3/MinIO/Local COGs)      |
+         +----------------------------------------+
+                   ^
+         +---------+------------------------------+
+         | Celery Workers + Redis + PostgreSQL 16 |
+         +----------------------------------------+
 ```
 
 ---
@@ -61,41 +61,50 @@ Traditional optical satellite and drone pipelines fail under monsoon cloud cover
 
 ```text
 sar-insar-copilot/
-├── configs/default.yaml              # STAC URLs, InSAR thresholds, GeoAI model settings
+├── configs/default.yaml                  # STAC URLs, InSAR thresholds, GeoAI model settings
+├── deploy/nginx.conf                     # Nginx TLS reverse proxy (unbuffered SSE + TiTiler proxy)
+├── docs/PROJECT_DOCUMENTATION.md         # Scientific methodology & enterprise architecture guide
 ├── scripts/
-│   ├── seed_demo_lake.py             # Generates demo InSAR points & asset polygons
-│   └── download_weights.py           # Pre-fetches HuggingFace GFM weights for offline use
+│   ├── seed_demo_lake.py                 # Seeds demo_insar.parquet & demo_assets.parquet
+│   ├── download_weights.py               # Pre-caches HuggingFace GFM weights for offline use
+│   ├── eval_geoai_head.py                # Quantitative IoU / Precision / Recall / F1 evaluator
+│   ├── benchmark_terramind.py            # CPU/CUDA TerraMind latency & VRAM benchmark
+│   └── gen_dev_certs.py                  # Generates dev self-signed TLS certs in deploy/certs/
 ├── src/sar_copilot/
-│   ├── main.py                       # Lean FastAPI entrypoint + static viewer routes
-│   ├── core/                         # config, lifespan, logging, security, exceptions
-│   ├── api/                          # deps.py + /api/v1/routes/{health,stac,geoai,insar,lake,copilot}
-│   ├── schemas/                      # Strict Pydantic v2 I/O contracts
-│   ├── services/                     # Business orchestration & singleton lifecycles
+│   ├── main.py                           # FastAPI entrypoint, SPA serving, /favicon.ico, metrics
+│   ├── core/                             # config, lifespan, state_db, security/JWT, cache, metrics
+│   ├── api/                              # deps.py + /api/v1/routes/{health,basemap,stac,lake,
+│   │                                     # geoai,insar,copilot,watchlists,reports,admin,metrics}
+│   ├── schemas/                          # Strict Pydantic v2 contracts
+│   ├── services/                         # Singleton orchestration layer
 │   ├── pipelines/
-│   │   ├── ingestion/stac_client.py  # pystac-client + odc-stac / rioxarray aligned loader
-│   │   ├── geoai/                    # terramind_runner.py + postprocess.py (vectorize/SAM-Geo)
-│   │   ├── insar/                    # sbas_processor.py + anomaly.py (ruptures PELT)
-│   │   └── lake/duckdb_store.py      # GeoParquet + DuckDB Spatial SQL engine
-│   ├── copilot/                      # mcp_server.py, tools.py, prompts.py, agent.py (LangGraph)
-│   ├── workers/                      # queue.py (persistent job store), tasks.py, runner.py
-│   └── utils/                        # cog.py (COG write/validate/TiTiler) + geo.py
-├── frontend/                         # MapLibre GL JS + deck.gl viewer & Copilot drawer
-├── tests/                            # Unit & integration tests (39 tests)
-├── Dockerfile
-└── docker-compose.yml
+│   │   ├── ingestion/stac_client.py      # pystac-client + odc-stac / rioxarray aligned loader
+│   │   ├── geoai/                        # terramind_runner.py, siamese_head.py, coherence.py, postprocess.py
+│   │   ├── insar/                        # sbas_processor.py, anomaly.py, tdad.py, thermal.py,
+│   │   │                                 # calibration.py, decomposition.py, visibility.py, forecasting.py
+│   │   └── lake/                         # duckdb_store.py (static parameterized SQL) + exports.py
+│   ├── copilot/                          # mcp_server.py (8 tools), tools.py, prompts.py, agent.py
+│   ├── workers/                          # queue.py, celery_app.py, tasks.py, runner.py, watchlists.py
+│   └── utils/                            # cog.py + geo.py
+├── frontend/                             # Vue 3 + Vite Stitch Command Center (Air-Gapped + 3D UI)
+├── tests/                                # 88 unit & integration tests (all passing)
+├── Dockerfile                            # Multi-stage Node 22 + Python 3.11 API & Celery image
+├── Dockerfile.gpu                        # CUDA 12.4 PyTorch + TerraTorch GPU image
+├── Dockerfile.insar                      # Dedicated PyGMTSAR / MintPy / SNAPHU worker image
+└── docker-compose.yml                    # postgres, redis, titiler, api, worker, nginx, insar, gpu, ollama, minio
 ```
 
 ---
 
 ## Quickstart (Local Development)
 
-### 1. Create Environment & Install
+### 1. Python Backend Environment
 ```bash
 python -m venv .venv
 # Windows PowerShell: .\.venv\Scripts\Activate.ps1
 # Linux/macOS: source .venv/bin/activate
 
-pip install -e ".[dev,agent]"
+pip install -e ".[dev,agent,worker]"
 cp .env.example .env
 ```
 
@@ -106,131 +115,126 @@ Optional dependency groups in `pyproject.toml`:
 * `.[worker]` — `celery`, `redis`
 * `.[dev]` — `pytest`, `httpx`, `ruff`
 
-### 2. Seed Demo Lake & Start API + Viewer
+### 2. Frontend Build (Vue 3 Bundle)
 ```bash
-# Populate data/geoparquet/demo_insar.parquet and demo_assets.parquet
-python scripts/seed_demo_lake.py
-
-# Launch FastAPI + Interactive MapLibre/deck.gl UI at http://localhost:8000/
-uvicorn sar_copilot.main:app --reload --port 8000
+cd frontend
+npm install
+npm run build
+cd ..
 ```
 
-Interactive OpenAPI docs are available at `http://localhost:8000/docs`.
+### 3. Seed Demo Data & Launch
+```bash
+python scripts/seed_demo_lake.py
+uvicorn sar_copilot.main:app --reload --port 8000
+```
+* **Command Center UI:** `http://localhost:8000/`
+* **Interactive OpenAPI Docs:** `http://localhost:8000/docs`
 
 ---
 
 ## Configuration
 
-Settings load from `.env` (via `pydantic-settings`) and fall back to `configs/default.yaml`:
+Settings load from `.env` (`pydantic-settings`) and backfill from `configs/default.yaml`:
 
 | Variable | Default | Purpose |
 | :--- | :--- | :--- |
-| `APP_ENV` | `development` | `development` or `production` (enables JSON logging) |
-| `API_KEY` | `""` (disabled) | Optional `X-API-Key` / `Authorization: Bearer` guard |
-| `STAC_API_URL` | Planetary Computer STAC v1 | STAC discovery endpoint |
-| `TITILER_URL` | `http://localhost:8080` | TiTiler base URL for dynamic COG tile URLs |
+| `APP_ENV` | `development` | `development` or `production` (tightens default `CORS_ORIGINS`) |
+| `API_KEY` / `JWT_SECRET` | `""` | Optional `X-API-Key` or HMAC-SHA256 JWT bearer auth |
+| `ENFORCE_RBAC` | `false` | Require `viewer` / `analyst` / `admin` RBAC roles |
+| `POSTGRES_DSN` | `""` | Shared SQL state DSN (`postgresql+psycopg://...` or `sqlite:///...`) |
+| `STATE_BACKEND` | `auto` | `auto`, `sql`, or `json` |
+| `JOB_BACKEND` | `local` | `local` (`ThreadPoolExecutor`) or `celery` (`Redis`) |
+| `CELERY_BROKER_URL` | `redis://localhost:6379/0` | Celery Redis broker URL |
+| `BASEMAP_MODE` | `auto` | `auto`, `offline`, or `online` |
+| `TITILER_URL` | `http://localhost:8080` | TiTiler base URL for COG tiles |
+| `INSAR_CHANGEPOINT_PENALTY` | `3.0` | `ruptures` PELT sensitivity penalty |
+| `STORAGE_BACKEND` | `local` | `local` or `s3` (AWS S3 / MinIO) |
 | `LLM_PROVIDER` | `ollama` | `ollama`, `openai`, or `deterministic` |
-| `LLM_BASE_URL` | `http://localhost:11434/v1` | OpenAI-compatible base URL (`Ollama` / `vLLM` / Cloud) |
-| `LLM_MODEL` | `qwen2.5:14b` | Chat/tool-calling model identifier |
-| `LLM_API_KEY` | `""` | API key (leave empty or dummy token for local `Ollama`/`vLLM`) |
+| `LLM_BASE_URL` | `http://localhost:11434/v1` | OpenAI-compatible URL (`Ollama`, `vLLM`, or cloud) |
+| `LLM_MODEL` | `qwen2.5:14b` | Tool-calling chat model ID |
 
 ---
 
-## API v1 Reference
+## API v1 Reference (`/api/v1`)
 
-| Method | Endpoint | Description |
+| Group | Method & Path | Description |
 | :--- | :--- | :--- |
-| `GET` | `/api/v1/health` | Service liveness check |
-| `GET` | `/api/v1/ready` | Readiness check (lifespan + runtime storage directories) |
-| `POST` | `/api/v1/stac/search` | Search Sentinel-1, Sentinel-2, or Copernicus DEM STAC catalogs |
-| `POST` | `/api/v1/lake/query-subsidence` | Query GeoParquet deformation points & asset polygon intersections |
-| `GET` | `/api/v1/lake/export-geojson` | Export filtered InSAR points as GeoJSON `FeatureCollection` |
-| `POST` | `/api/v1/geoai/change-detection` | Run SAR change detection, emit COG + vectorized GeoJSON alerts |
-| `POST` | `/api/v1/geoai/sar-to-optical` | Translate SAR scene to visual RGB COG |
-| `POST` | `/api/v1/insar/jobs` | Schedule asynchronous SBAS InSAR background job (`202 Accepted`) |
-| `GET` | `/api/v1/insar/jobs/{job_id}` | Poll persistent InSAR job status & summary |
-| `GET` | `/api/v1/insar/jobs/{job_id}/alerts` | Fetch anomaly-scored scatterers from a completed job |
-| `POST` | `/api/v1/copilot/chat` | Conversational GeoAI query returning `reply`, `map_layers`, `tool_trace` |
-
-### Example Requests
-
-```bash
-# Query critical subsidence intersecting Dam A via DuckDB Spatial
-curl -X POST http://localhost:8000/api/v1/copilot/chat \
-  -H "Content-Type: application/json" \
-  -d '{"prompt": "Show critical subsidence alerts intersecting Dam A"}'
-
-# Schedule an asynchronous SBAS InSAR stack job
-curl -X POST http://localhost:8000/api/v1/insar/jobs \
-  -H "Content-Type: application/json" \
-  -d '{
-    "aoi_name": "dam_a_check",
-    "bbox": {"min_lon": 78.47, "min_lat": 30.37, "max_lon": 78.49, "max_lat": 30.39},
-    "date_range": {"start_date": "2026-01-01", "end_date": "2026-05-01"},
-    "orbit_direction": "DESCENDING",
-    "backend": "auto"
-  }'
-```
+| **Health & Telemetry** | `GET /health`, `GET /ready` | Liveness & directory/lifespan readiness |
+| | `GET /metrics`, `GET /metrics/json` | Prometheus exposition & JSON operational metrics |
+| **Air-Gapped Basemap & 3D DEM** | `GET /basemap/style.json` | Offline MapLibre GL v8 style (raster, graticule, Terrarium DEM + hillshade) |
+| | `GET /basemap/tiles/{z}/{x}/{y}.png` | Pure-Python dark gridded PNG tiles |
+| | `GET /basemap/terrain/{z}/{x}/{y}.png` | Pure-Python Terrarium elevation PNG tiles for 3D terrain |
+| **STAC Discovery** | `POST /stac/search` | Search Sentinel-1, Sentinel-2, or Copernicus 30m DEM catalogs |
+| **Spatial Lake & Exports** | `POST /lake/query-subsidence` | Filter GeoParquet deformation points & asset intersections |
+| | `GET /lake/export-geojson`, `GET /lake/export-format` | Export as `geojson`, `dxf`, `gpkg`, `shapefile_zip`, or `csv` |
+| | `GET /lake/datasets`, `GET /lake/titiler-status` | Catalog GeoParquet/COG inventory & probe TiTiler reachability |
+| | `POST /lake/upload-assets`, `POST /lake/upload-assets-geojson` | Upload asset polygons (GeoJSON, Shapefile ZIP, GPKG, KML) |
+| | `POST /lake/transect-profile` | Distance-vs-velocity & elevation cross-section profile |
+| **Multimodal GeoAI** | `POST /geoai/change-detection` | All-weather flood/construction change mask COG + polygons |
+| | `POST /geoai/coherence-change`, `POST /geoai/sar-to-optical` | Interferometric CCD map & SAR-to-Optical RGB COG translation |
+| **InSAR & Structural Engineering** | `GET /insar/readiness` | Check `pygmtsar`/`mintpy`/`snaphu`/`isce3` & ASF credentials |
+| | `POST /insar/jobs`, `GET /insar/jobs/{job_id}`, `/alerts` | Submit/poll SBAS or PS-InSAR jobs (`202 Accepted`) |
+| | `POST /insar/forecast`, `POST /insar/decompose-2d` | Hybrid PEW/AEW forecast & Ascending/Descending 2D decomposition |
+| | `POST /insar/tdad-correct`, `POST /insar/visibility-plan` | Atmospheric delay removal & layover/shadow pass planner |
+| | `POST /insar/thermal-separate`, `POST /insar/calibrate-gnss` | Thermal-vs-structural separation & GNSS orbital ramp removal |
+| **Copilot, Reports, Watchlists & Admin** | `POST /copilot/chat`, `POST /copilot/chat/stream` | Standard & SSE streaming GeoAI spatial queries |
+| | `POST /reports/briefing` | Executive PDF / Markdown risk briefing export |
+| | `GET`/`POST`/`DELETE /watchlists`, `POST /watchlists/{id}/run` | Automated AOI revisit monitoring schedules |
+| | `POST /admin/token`, `GET /admin/whoami`, `/usage`, `/audit-logs` | Multi-tenant JWT issuance, metering & compliance logs |
 
 ---
 
 ## MCP Server Integration
 
-Expose the geospatial toolset directly to any MCP-compatible client (Claude Desktop, Cursor, custom agents):
+Expose the geospatial toolset over stdio to MCP clients (Claude Desktop, Cursor, custom agents):
 
 ```bash
 python -m sar_copilot.copilot.mcp_server
 ```
 
-Registered MCP tools:
-* `search_sar_scenes`
-* `query_subsidence_alerts`
-* `intersect_alerts_with_assets`
-* `run_sar_change_detection`
-* `schedule_insar_stack`
-* `get_insar_job_status`
+Registered tools (8): `search_sar_scenes`, `query_subsidence_alerts`, `intersect_alerts_with_assets`, `run_sar_change_detection`, `schedule_insar_stack`, `get_insar_job_status`, `forecast_insar_risk`, `decompose_2d_los`.
 
 ---
 
-## Docker & Air-Gapped On-Premise Deployment
+## Docker Compose & Production Profiles
 
-### Standard Stack (API + Worker + TiTiler)
 ```bash
+# 1. Core Multi-Replica Stack (postgres:16 + redis + titiler:2.4.0 + api + worker)
 docker compose up --build
-```
-* Viewer & API Docs: `http://localhost:8000/` and `http://localhost:8000/docs`
-* TiTiler COG Server: `http://localhost:8080/docs`
 
-### Sovereign Air-Gapped Stack (+ Local Ollama LLM & Redis)
-1. **Pre-cache model weights** while online:
-   ```bash
-   python scripts/download_weights.py --model-id ibm-esa-geospatial/TerraMind-1.0-base
-   ```
-2. **Launch with the `airgapped` (or `full`) Compose profile** and pull your local model into Ollama:
-   ```bash
-   docker compose --profile airgapped up --build
-   docker compose exec ollama ollama pull qwen2.5:14b
-   ```
-3. Configure `.env`:
-   ```env
-   LLM_PROVIDER=ollama
-   LLM_BASE_URL=http://ollama:11434/v1
-   LLM_MODEL=qwen2.5:14b
-   API_KEY=your-enterprise-token
-   ```
+# 2. Full HTTPS Reverse Proxy Stack (generate dev certs once first)
+python scripts/gen_dev_certs.py
+docker compose --profile proxy up --build
+# -> UI & API at https://localhost/
+
+# 3. Dedicated Scientific InSAR Worker (PyGMTSAR + MintPy + SNAPHU)
+docker compose --profile insar up --build worker-insar
+
+# 4. GPU GeoAI Inference & Benchmark (CUDA 12.4 + TerraTorch)
+docker compose --profile gpu run --rm gpu-benchmark
+
+# 5. Sovereign Air-Gapped LLM (+ Ollama) or S3 Object Storage (+ MinIO)
+docker compose --profile airgapped --profile storage up --build
+```
+
+Verified **NVIDIA GeForce RTX 3060 Ti** CUDA `TerraMind-1.0-base` performance (`data/benchmark_cuda_gpu.json`):
+* **`224x224`:** `flood_change` `55.28 ms` (`358.5 MB` VRAM) | `construction_change` `48.48 ms` | `sar_to_optical` `1194.76 ms` (`2434.8 MB`)
+* **`512x512`:** `flood_change` `330.68 ms` (`2275.6 MB` VRAM) | `construction_change` `288.92 ms` | `sar_to_optical` `9596.66 ms` (`2434.8 MB`)
 
 ---
 
-## Testing & Code Quality
+## Testing & Quality
 
 ```bash
-# Lint check
+# Lint codebase & tests
 ruff check src tests scripts
 
-# Run full unit & integration suite
+# Run full unit & integration test suite (88 tests)
 pytest -v
+
+# Run GeoAI quantitative segmentation benchmark (Precision, Recall, F1, IoU)
+python scripts/eval_geoai_head.py --backend sar_physics --device cpu
 ```
 
-## Documentation
-
-For full architecture details, scientific references, enterprise/defense use cases, and the production roadmap, see [docs/PROJECT_DOCUMENTATION.md](docs/PROJECT_DOCUMENTATION.md).
+For deeper scientific methodology, research references, and product roadmap details, see [docs/PROJECT_DOCUMENTATION.md](docs/PROJECT_DOCUMENTATION.md).
